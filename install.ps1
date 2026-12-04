@@ -30,7 +30,11 @@ param(
     # Don't add the folder's bin to your PATH.
     [switch]$NoPath,
     # Install from a local copy of the repository (folder or zip) instead of the GitHub release.
-    [string]$Source = ''
+    [string]$Source = '',
+    # Update an existing install to the latest release.
+    [switch]$Upgrade,
+    # Remove an existing install: the folder, its PATH entry and its shortcut.
+    [switch]$Uninstall
 )
 
 $ErrorActionPreference = 'Stop'
@@ -341,7 +345,7 @@ function Test-Machine {
     }
 
     if ($chosen -and $HostProbe) {
-        foreach ($h in @(& $HostProbe @($chosen.hosts))) {
+        foreach ($h in @(& $HostProbe $chosen.hosts)) {
             Add-Result FAIL "Network: can't reach $h" @(
                 'The installer downloads from this site over HTTPS.',
                 'Fix: check the internet connection; on a work network, a proxy or firewall may block it.')
@@ -384,4 +388,293 @@ function Write-CheckReport($Report) {
     }
 }
 
+# ---------------------------------------------------------------- install helpers
+
+function Write-Step([string]$Text) { Write-Host "  $Text" -ForegroundColor Cyan }
+
+function Get-FolderStatus([string]$Path) {
+    if (-not (Test-Path $Path)) { return 'empty' }
+    if (Test-Path (Join-Path $Path 'state.json')) { return 'install' }
+    if (@(Get-ChildItem -Force $Path).Count -eq 0) { return 'empty' }
+    'foreign'
+}
+
+function Get-DiskFreeGB([string]$Path) {
+    try { [IO.DriveInfo]::new([IO.Path]::GetPathRoot($Path)).AvailableFreeSpace / 1GB } catch { 0 }
+}
+
+function Test-Hosts([string[]]$Hosts) {
+    foreach ($h in $Hosts) {
+        try { Invoke-WebRequest "https://$h" -Method Head -UseBasicParsing -TimeoutSec 15 | Out-Null }
+        catch { if (-not $_.Exception.Response) { $h } }  # an HTTP error status still means it's reachable
+    }
+}
+
+function Get-FileSha256([string]$Path) { (Get-FileHash -Algorithm SHA256 $Path).Hash.ToLower() }
+
+function Save-Download([string]$Url, [string]$OutFile, [string]$Sha256) {
+    Invoke-WebRequest $Url -OutFile $OutFile -UseBasicParsing
+    if ($Sha256 -and (Get-FileSha256 $OutFile) -ne $Sha256.ToLower()) {
+        Remove-Item $OutFile -Force
+        throw "The download of $Url doesn't match its published checksum. Try again later; if it repeats, report it at https://github.com/$Repo/issues"
+    }
+}
+
+# The release's app files (installer, recipes, Python core) as a folder.
+function Get-AppFiles([string]$From, [string]$Temp) {
+    if (-not $From -and $PSScriptRoot -and (Test-Path (Join-Path $PSScriptRoot 'recipes'))) { $From = $PSScriptRoot }
+    if (-not $From) {
+        if (-not $AppSha256) { throw 'This copy of install.ps1 is not from a release. Run it from a checkout, or pass -Source <folder>.' }
+        $From = Join-Path $Temp 'mineru-local-app.zip'
+        Save-Download "https://github.com/$Repo/releases/download/v$AppVersion/mineru-local-app.zip" $From $AppSha256
+    }
+    if ((Get-Item $From).PSIsContainer) { return (Resolve-Path $From).Path }
+    $out = Join-Path $Temp 'app'
+    Expand-Archive $From $out -Force
+    $out
+}
+
+# Runs a program, sends its output to the log, and throws with the log's last lines if it fails.
+function Invoke-Logged([string]$Exe, [string[]]$Arguments, [string]$Log) {
+    $ErrorActionPreference = 'Continue'
+    Add-Content -Encoding UTF8 $Log "> $Exe $($Arguments -join ' ')"
+    & $Exe @Arguments 2>&1 | ForEach-Object { "$_" } | Add-Content -Encoding UTF8 $Log
+    if ($LASTEXITCODE -ne 0) {
+        $tail = (Get-Content $Log -Tail 15) -join "`n"
+        throw "$([IO.Path]::GetFileName($Exe)) failed (exit code $LASTEXITCODE). Last lines of $Log`n$tail"
+    }
+}
+
+function Read-State([string]$Root) {
+    $f = Join-Path $Root 'state.json'
+    if (Test-Path $f) { Get-Content -Raw -Encoding UTF8 $f | ConvertFrom-Json } else { $null }
+}
+
+function Write-State([string]$Root, $State) {
+    # UTF-8 without BOM: Windows PowerShell's -Encoding UTF8 writes a BOM that Python's json rejects.
+    [IO.File]::WriteAllText((Join-Path $Root 'state.json'), ($State | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
+}
+
+function Get-RunningFrom([string]$Root) {
+    @(Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($Root + '\', [StringComparison]::OrdinalIgnoreCase) })
+}
+
+function Set-UserPath([string]$BinDir, [bool]$Add) {
+    $key = 'HKCU:\Environment'
+    $current = (Get-ItemProperty $key -Name Path -ErrorAction SilentlyContinue).Path
+    $parts = @($current -split ';' | Where-Object { $_ -and $_.TrimEnd('\') -ne $BinDir.TrimEnd('\') })
+    if ($Add) { $parts += $BinDir }
+    $value = $parts -join ';'
+    if ($value -eq $current) { return }
+    Set-ItemProperty $key -Name Path -Value $value -Type ExpandString
+    # Tell Explorer and new terminals that the environment changed (a no-op SetEnvironmentVariable does that).
+    [Environment]::SetEnvironmentVariable('MINERU_LOCAL_REFRESH', '1', 'User')
+    [Environment]::SetEnvironmentVariable('MINERU_LOCAL_REFRESH', $null, 'User')
+}
+
+function Get-ShortcutPath { Join-Path ([Environment]::GetFolderPath('Programs')) 'MinerU Local.lnk' }
+
+function New-UiShortcut([string]$Root) {
+    $s = (New-Object -ComObject WScript.Shell).CreateShortcut((Get-ShortcutPath))
+    $s.TargetPath = Join-Path $Root 'venv\Scripts\pythonw.exe'
+    $s.Arguments = '"' + (Join-Path $Root 'app\mineru_local\ui.pyw') + '"'
+    $s.WorkingDirectory = $Root
+    $s.Description = 'MinerU: turn PDFs and documents into Markdown on your GPU'
+    $s.Save()
+}
+
+# ---------------------------------------------------------------- main
+
+function Resolve-InstallDir {
+    $d = $Dir
+    if (-not $d) { $d = $env:MINERU_LOCAL_DIR }
+    if (-not $d) { $d = Join-Path $env:LOCALAPPDATA 'Programs\mineru-local' }
+    [IO.Path]::GetFullPath($d.Trim().Trim('"'))
+}
+
+function Invoke-Uninstall([string]$Root) {
+    $state = Read-State $Root
+    if (-not $state) { Write-Host "No mineru-local install found in $Root." -ForegroundColor Red; return 2 }
+    $running = Get-RunningFrom $Root
+    if ($running.Count) {
+        Write-Host "MinerU is still running from this folder ($($running[0].ProcessName), process $($running[0].Id))." -ForegroundColor Red
+        Write-Host 'Close the MinerU window and any running jobs, then try again.'
+        return 1
+    }
+    $gb = [math]::Round(((Get-ChildItem -Recurse -Force -File $Root -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum) / 1GB, 1)
+    Write-Host "This removes $Root ($gb GB, models included), its PATH entry and its Start Menu shortcut."
+    if (-not $Yes) {
+        if ((Read-Host 'Type Y to uninstall') -notmatch '^[Yy]') { Write-Host 'Nothing was removed.'; return 3 }
+    }
+    Set-UserPath (Join-Path $Root 'bin') $false
+    Remove-Item (Get-ShortcutPath) -Force -ErrorAction SilentlyContinue
+    Set-Location $env:TEMP  # can't delete the folder we stand in
+    Remove-Item -Recurse -Force $Root
+    Write-Host 'mineru-local was removed.' -ForegroundColor Green
+    0
+}
+
+function Invoke-Main {
+    $root = Resolve-InstallDir
+    Write-Host ''
+    Write-Host "MinerU Local installer $AppVersion" -ForegroundColor Cyan
+    Write-Host 'Sets up MinerU 4.3.0 with the MinerU2.5-Pro document model on your GPU.'
+
+    if ($Uninstall) { return Invoke-Uninstall $root }
+    if ($Upgrade) {
+        if (-not (Read-State $root)) { Write-Host "No mineru-local install found in $root." -ForegroundColor Red; return 2 }
+        # Run the latest release's installer on this folder, in its own process so its exit code comes back.
+        $latest = Join-Path ([IO.Path]::GetTempPath()) 'mineru-local-latest-install.ps1'
+        Invoke-WebRequest "https://github.com/$Repo/releases/latest/download/install.ps1" -OutFile $latest -UseBasicParsing
+        $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $latest, '-Dir', $root)
+        if ($Yes) { $argv += '-Yes' }
+        if ($NoPath) { $argv += '-NoPath' }
+        if ($NoShortcut) { $argv += '-NoShortcut' }
+        & powershell.exe @argv
+        return $LASTEXITCODE
+    }
+
+    $temp = Join-Path ([IO.Path]::GetTempPath()) ('mineru-local-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    New-Item -ItemType Directory $temp | Out-Null
+    try {
+        $app = Get-AppFiles $Source $temp
+        $recipes = Get-Recipes (Join-Path $app 'recipes')
+        Write-Host ''
+        Write-Host 'Looking at this PC...'
+        $facts = Get-HardwareFacts
+
+        while ($true) {
+            $status = Get-FolderStatus $root
+            $report = Test-Machine -Facts $facts -Recipes $recipes -Dir $root -DiskFreeGB (Get-DiskFreeGB $root) `
+                -FolderStatus $status -Forced $Recipe -HostProbe ${function:Test-Hosts}
+            Write-CheckReport $report
+            if (-not $report.Ok) { return 2 }
+            if ($CheckOnly) { Write-Host 'This PC can run this setup. (-CheckOnly: nothing was installed.)' -ForegroundColor Green; return 0 }
+
+            $r = $report.Recipe
+            Write-Host 'Ready to install'
+            Write-Host "  Folder     $root"
+            Write-Host "  Downloads  about $($r.download_gb) GB ($($r.download_note))"
+            Write-Host "  Disk use   about $($r.installed_gb) GB after install"
+            $also = @()
+            if (-not $NoPath) { $also += "adds $root\bin to your PATH" }
+            if (-not $NoShortcut) { $also += 'adds "MinerU Local" to the Start Menu' }
+            if ($also) { Write-Host "  Also       $($also -join ', ')" }
+            Write-Host '  Time       15-40 minutes, mostly downloads'
+            Write-Host ''
+            if ($Yes) { break }
+            try { $answer = Read-Host 'Press Enter to install here, type another folder, or N to cancel' }
+            catch { Write-Host 'No one to ask (non-interactive). Run again with -Yes to install without asking.'; return 3 }
+            $answer = $answer.Trim().Trim('"')
+            if (-not $answer) { break }
+            if ($answer -match '^[Nn]$') { Write-Host 'Cancelled. Nothing was installed.'; return 3 }
+            $root = [IO.Path]::GetFullPath($answer)
+        }
+
+        $running = Get-RunningFrom $root
+        if ($running.Count) {
+            Write-Host "MinerU is running from $root ($($running[0].ProcessName)). Close it and any running jobs, then run the installer again." -ForegroundColor Red
+            return 1
+        }
+
+        # Folder, app files and state
+        foreach ($sub in 'bin', 'logs', 'cache', 'data') { New-Item -ItemType Directory -Force (Join-Path $root $sub) | Out-Null }
+        $appDir = Join-Path $root 'app'
+        if ((Resolve-Path $app).Path -ne $appDir) {
+            if (Test-Path $appDir) { Remove-Item -Recurse -Force $appDir }
+            New-Item -ItemType Directory $appDir | Out-Null
+            foreach ($item in 'install.ps1', 'recipes', 'mineru_local', 'LICENSE') { Copy-Item -Recurse (Join-Path $app $item) $appDir }
+            New-Item -ItemType Directory (Join-Path $appDir 'tests') | Out-Null
+            Copy-Item (Join-Path $app 'tests\smoke.pdf') (Join-Path $appDir 'tests')
+        }
+        $old = Read-State $root
+        $resume = $old -and -not $old.complete -and $old.recipe -eq $r.id -and $old.app_version -eq $AppVersion
+        $state = [ordered]@{
+            app_version = $AppVersion; recipe = $r.id; recipe_version = $r.version
+            gpu_index = $report.Gpu.Index; gpu_name = $report.Gpu.Name
+            done = @(if ($resume) { $old.done }); complete = $false
+            installed = (Get-Date).ToString('s')
+        }
+        Write-State $root $state
+        $log = Join-Path $root ("logs\install-{0}.log" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+
+        Write-Host ''
+        Write-Host 'Preparing'
+        $uv = Join-Path $root 'bin\uv.exe'
+        $env:UV_CACHE_DIR = Join-Path $root 'cache'
+        $env:UV_PYTHON_INSTALL_DIR = Join-Path $root 'python'
+        $env:UV_PYTHON_PREFERENCE = 'only-managed'
+        $env:UV_NO_CONFIG = '1'   # ignore any uv settings of the user's own projects
+        $hasUv = (Test-Path $uv) -and ((& $uv --version) -match [regex]::Escape($UvVersion))
+        if (-not $hasUv) {
+            Write-Step "[1/3] Getting uv $UvVersion (the tool that downloads Python and the packages)"
+            $zip = Join-Path $temp 'uv.zip'
+            Save-Download "https://github.com/astral-sh/uv/releases/download/$UvVersion/uv-x86_64-pc-windows-msvc.zip" $zip $UvSha256
+            Expand-Archive $zip (Join-Path $temp 'uv') -Force
+            Copy-Item (Join-Path $temp 'uv\uv.exe') $uv -Force
+        } else { Write-Step "[1/3] uv $UvVersion is already here" }
+
+        Write-Step "[2/3] Getting Python $($r.python) (a private copy inside the folder; your system is not changed)"
+        Invoke-Logged $uv @('python', 'install', $r.python) $log
+
+        $venvPy = Join-Path $root 'venv\Scripts\python.exe'
+        $cfg = Join-Path $root 'venv\pyvenv.cfg'
+        if ((Test-Path $cfg) -and -not (Select-String -Quiet -SimpleMatch "version_info = $($r.python)" $cfg)) {
+            Remove-Item -Recurse -Force (Join-Path $root 'venv')   # a different Python: start the environment over
+        }
+        if (-not (Test-Path $venvPy)) {
+            Write-Step '[3/3] Creating the environment that holds MinerU'
+            Invoke-Logged $uv @('venv', (Join-Path $root 'venv'), '--python', $r.python) $log
+        } else { Write-Step '[3/3] The environment is already here' }
+
+        # Hand over to the Python core: packages, checks, config, models, test, shims.
+        $env:PYTHONPATH = $appDir
+        $ErrorActionPreference = 'Continue'
+        & $venvPy -m mineru_local install --log $log | Out-Host
+        $code = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+        if ($code -ne 0) {
+            Write-Host ''
+            Write-Host 'Run the same install command again to continue from the step that failed.' -ForegroundColor Yellow
+            return 1
+        }
+
+        # Windows integration, then done
+        if (-not $NoPath) { Set-UserPath (Join-Path $root 'bin') $true }
+        if (-not $NoShortcut) { New-UiShortcut $root }
+        Remove-Item -Recurse -Force (Join-Path $root 'cache') -ErrorAction SilentlyContinue
+        $state = Read-State $root
+        $state.complete = $true
+        Write-State $root $state
+
+        Write-Host ''
+        Write-Host 'MinerU is installed and passed its test.' -ForegroundColor Green
+        Write-Host ''
+        Write-Host 'What now'
+        if (-not $NoShortcut) { Write-Host '  Open "MinerU Local" from the Start Menu for the window, or' }
+        if (-not $NoPath) {
+            Write-Host '  open a NEW terminal and run, for example:'
+            Write-Host '    mineru-kit parse "C:\Books\book.pdf" -o "C:\Books\out\book.md"'
+            Write-Host '    mineru-local doctor     (checks the install)'
+        } else {
+            Write-Host "  run $root\bin\mineru-kit.cmd parse <file> -o <output.md>"
+        }
+        Write-Host "  Log of this install: $log"
+        return 0
+    } catch {
+        Write-Host ''
+        Write-Host "The installer stopped: $($_.Exception.Message)" -ForegroundColor Red
+        Write-Host 'Run the same command again to continue. If it keeps failing, open an issue at'
+        Write-Host "https://github.com/$Repo/issues with the message above."
+        return 1
+    } finally {
+        Remove-Item -Recurse -Force $temp -ErrorAction SilentlyContinue
+    }
+}
+
 if ($env:MINERU_LOCAL_TESTING -eq '1') { return }  # tests dot-source this file for its functions
+
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+$exitCode = Invoke-Main
+# Run as a file: report the exit code. Run through `irm | iex`: don't close the user's window.
+if ($MyInvocation.MyCommand.Path) { exit $exitCode }
