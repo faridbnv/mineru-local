@@ -161,6 +161,38 @@ Test-Case 'Parse the newer nvidia-smi header (CUDA UMD Version)' {
     $gpus = ConvertFrom-NvidiaSmi -Csv @('0, NVIDIA GeForce RTX 3070 Ti Laptop GPU, 8192, 7553, 8.6') -Header '| NVIDIA-SMI 621.47                 KMD Version: 621.47        CUDA UMD Version: 13.5     |'
     $gpus[0].DriverCuda -eq '13.5'
 }
+Test-Case 'An unfinished install in the folder is continued, and says so' {
+    $r = Test-Machine -Facts (New-Facts @(New-Nv 'NVIDIA GeForce RTX 3070' 8.0 8.6)) -Recipes $recipes -Dir $dir -DiskFreeGB 200 -FolderStatus 'partial'
+    $r.Ok -and (($r.Results | Where-Object { $_.Title -like 'Install folder*' }).Title -match 'unfinished')
+}
+Test-Case 'A folder with an unfinished install reads as partial, a finished one as install' {
+    $t = Join-Path ([IO.Path]::GetTempPath()) "ml-status-$PID"
+    New-Item -ItemType Directory -Force $t | Out-Null
+    try {
+        Write-State $t @{ recipe = 'windows-nvidia'; complete = $false }
+        $a = Get-FolderStatus $t
+        Write-State $t @{ recipe = 'windows-nvidia'; complete = $true }
+        ($a -eq 'partial') -and ((Get-FolderStatus $t) -eq 'install')
+    } finally { Remove-Item -Recurse -Force $t }
+}
+Test-Case 'Uninstall removes the Start Menu shortcut only when it opens this install' {
+    $t = Join-Path ([IO.Path]::GetTempPath()) "ml-lnk-$PID"
+    New-Item -ItemType Directory -Force $t | Out-Null
+    try {
+        $lnk = Join-Path $t 'MinerU Local.lnk'
+        $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+        $s.TargetPath = 'C:\other install\venv\Scripts\pythonw.exe'; $s.Save()
+        Remove-OwnShortcut 'C:\mine' $lnk
+        $kept = Test-Path $lnk
+        Remove-OwnShortcut 'C:\other install' $lnk
+        $kept -and -not (Test-Path $lnk)
+    } finally { Remove-Item -Recurse -Force $t }
+}
+Test-Case 'The CUDA device index is kept for NVIDIA setups only' {
+    $nv = New-Nv 'NVIDIA GeForce RTX 3070' 8.0 8.6 '13.0' 1
+    $byId = @{}; foreach ($x in $recipes) { $byId[$x.id] = $x }
+    ((Get-CudaIndex $byId['windows-nvidia'] $nv) -eq 1) -and ($null -eq (Get-CudaIndex $byId['windows-gpu'] $nv))
+}
 
 if ($script:failed) { Write-Host "$script:failed test(s) failed" -ForegroundColor Red; exit 1 }
 Write-Host 'All install.ps1 tests passed'

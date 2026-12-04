@@ -85,7 +85,7 @@ def cmd_version(layout: core.Layout) -> int:
     core.say(f"folder       {layout.root}")
     for pkg in ("mineru", "torch", "lmdeploy", "mineru-llama-cpp", "onnxruntime-directml"):
         try:
-            core.say(f"{pkg:<12} {metadata.version(pkg)}")
+            core.say(f"{pkg:<21}{metadata.version(pkg)}")
         except metadata.PackageNotFoundError:
             pass
     return 0

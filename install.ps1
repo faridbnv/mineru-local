@@ -179,6 +179,12 @@ function Get-MismatchReason($RecipeObj, $Gpu, $Facts) {
 }
 
 # The best GPU for a recipe and, if none fits, the most useful reason why.
+# The GPU index the CUDA variables pin; Vulkan setups pick their own device.
+function Get-CudaIndex($RecipeObj, $Gpu) {
+    if (Get-Prop $RecipeObj.requires 'nvidia_driver_cuda') { return $Gpu.Index }
+    $null
+}
+
 function Select-Gpu($RecipeObj, $Facts) {
     $fits = @(); $reasons = @()
     foreach ($g in $Facts.Gpus) {
@@ -201,7 +207,7 @@ function Test-Machine {
         [object[]]$Recipes,
         [string]$Dir,
         [double]$DiskFreeGB,
-        [string]$FolderStatus = 'empty',   # empty | install | foreign
+        [string]$FolderStatus = 'empty',   # empty | install | partial | foreign
         [string]$Forced = '',
         [scriptblock]$HostProbe = $null    # given hosts, returns the unreachable ones
     )
@@ -332,6 +338,8 @@ function Test-Machine {
         Add-Result FAIL "Install folder: $Dir is not empty" @(
             'It holds files that are not a mineru-local install. Nothing of yours will be overwritten.',
             'Fix: choose an empty or new folder with -Dir.')
+    } elseif ($FolderStatus -eq 'partial') {
+        Add-Result OK "Install folder: $Dir (unfinished install, will continue)"
     } elseif ($FolderStatus -eq 'install') {
         Add-Result OK "Install folder: $Dir (existing install, will be updated)"
     } else {
@@ -394,7 +402,11 @@ function Write-Step([string]$Text) { Write-Host "  $Text" -ForegroundColor Cyan 
 
 function Get-FolderStatus([string]$Path) {
     if (-not (Test-Path $Path)) { return 'empty' }
-    if (Test-Path (Join-Path $Path 'state.json')) { return 'install' }
+    if (Test-Path (Join-Path $Path 'state.json')) {
+        $s = Read-State $Path
+        if ($s -and -not $s.complete) { return 'partial' }
+        return 'install'
+    }
     if (@(Get-ChildItem -Force $Path).Count -eq 0) { return 'empty' }
     'foreign'
 }
@@ -483,6 +495,13 @@ function New-UiShortcut([string]$Root) {
     $s.Save()
 }
 
+# Another install may own the shortcut now; leave it alone then.
+function Remove-OwnShortcut([string]$Root, [string]$Path = (Get-ShortcutPath)) {
+    if (-not (Test-Path $Path)) { return }
+    $target = (New-Object -ComObject WScript.Shell).CreateShortcut($Path).TargetPath
+    if ($target.StartsWith($Root.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { Remove-Item -Force $Path }
+}
+
 # ---------------------------------------------------------------- main
 
 function Resolve-InstallDir {
@@ -507,7 +526,7 @@ function Invoke-Uninstall([string]$Root) {
         if ((Read-Host 'Type Y to uninstall') -notmatch '^[Yy]') { Write-Host 'Nothing was removed.'; return 3 }
     }
     Set-UserPath (Join-Path $Root 'bin') $false
-    Remove-Item (Get-ShortcutPath) -Force -ErrorAction SilentlyContinue
+    Remove-OwnShortcut $Root
     Set-Location $env:TEMP  # can't delete the folder we stand in
     Get-ChildItem -Force $Root | Where-Object { $_.Name -ne 'bin' } | Remove-Item -Recurse -Force
     # bin\mineru-local.cmd may be the batch file that started us; cmd.exe still reads it when we
@@ -594,7 +613,7 @@ function Invoke-Main {
         $resume = $old -and -not $old.complete -and $old.recipe -eq $r.id -and $old.app_version -eq $AppVersion
         $state = [ordered]@{
             app_version = $AppVersion; recipe = $r.id; recipe_version = $r.version
-            gpu_index = $report.Gpu.Index; gpu_name = $report.Gpu.Name
+            gpu_index = (Get-CudaIndex $r $report.Gpu); gpu_name = $report.Gpu.Name
             done = @(if ($resume) { $old.done }); complete = $false
             installed = (Get-Date).ToString('s')
         }

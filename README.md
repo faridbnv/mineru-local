@@ -117,6 +117,8 @@ tried on that hardware yet. [Reports](https://github.com/faridbnv/mineru-local/i
 Open **MinerU Local** from the Start Menu. Choose a document or a folder, where to save, the quality, and press
 **Run**. Every option has a one-line explanation next to it.
 
+<p align="center"><img src="docs/images/window.png" alt="The MinerU Local window: input, output folder, quality and Run" width="600"></p>
+
 ### The command line
 
 Open a **new** terminal after installing, then use MinerU's own command, `mineru-kit`:
