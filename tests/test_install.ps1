@@ -224,6 +224,25 @@ Test-Case 'A broken uv.exe left by an interrupted copy is fetched again' {
         (-not (Test-UvReady "$t\uv.exe")) -and (-not (Test-UvReady "$t\missing.exe"))
     } finally { Remove-Item -Recurse -Force $t }
 }
+function Invoke-NetCheck([string[]]$Blocked) {
+    $probe = { param($Hosts) @($Hosts | Where-Object { $_ -in $Blocked }) }.GetNewClosure()
+    Test-Machine -Facts (New-Facts @(New-Nv 'NVIDIA GeForce RTX 3070' 8.0 8.6)) -Recipes $recipes -Dir $dir -DiskFreeGB 200 -HostProbe $probe
+}
+Test-Case 'Models come from Hugging Face when it can be reached' {
+    $r = Invoke-NetCheck @()
+    $r.Ok -and $r.ModelSource -eq 'huggingface'
+}
+Test-Case 'Hugging Face blocked: models come from ModelScope, and the report says so' {
+    $r = Invoke-NetCheck @('huggingface.co')
+    $r.Ok -and $r.ModelSource -eq 'modelscope' -and (($r.Results | ForEach-Object { $_.Title + ($_.Detail -join ' ') }) -join ' ') -match 'ModelScope'
+}
+Test-Case 'Both model sites blocked is refused, naming both' {
+    $r = Invoke-NetCheck @('huggingface.co', 'modelscope.cn')
+    (-not $r.Ok) -and (Get-FailText $r) -match 'huggingface\.co' -and (Get-FailText $r) -match 'modelscope\.cn'
+}
+Test-Case 'Every setup lists the two model sites, Hugging Face first' {
+    @($recipes | Where-Object { ($_.model_hosts -join ',') -ne 'huggingface.co,modelscope.cn' -or $_.hosts -contains 'huggingface.co' }).Count -eq 0
+}
 Test-Case 'Uninstall removes only what the installer made, keeps bin for later, and the user''s files' {
     $t = New-TempDir 'ml-remove'
     try {

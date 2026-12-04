@@ -93,7 +93,9 @@ options like this:
 
 - Windows 10 (version 1809 or later) or Windows 11, 64-bit, on an Intel or AMD processor.
 - A GPU from one of the setups below, with a current driver.
-- 15 GB of free disk space (6 GB for the Vulkan setup) and an internet connection for the install.
+- 15 GB of free disk space (6 GB for the Vulkan setup) and an internet connection for the install. The models come
+  from Hugging Face; where it is blocked or fails, the installer gets the same files from ModelScope (modelscope.cn),
+  the second official source for MinerU's models.
 - No administrator rights, and no Python: the installer brings its own.
 
 The installer chooses the first setup your PC qualifies for:

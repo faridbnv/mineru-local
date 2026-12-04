@@ -24,6 +24,7 @@ Run `mineru-local doctor` at any time: it repeats the installer's checks and tes
 | NVIDIA driver: not found | Windows sees an NVIDIA GPU, but its driver tools are missing. | Install the driver from [nvidia.com/drivers](https://www.nvidia.com/Download/index.aspx), restart, run again. |
 | NVIDIA driver: supports CUDA X, needs Y or newer | The driver is older than the PyTorch build needs. | Same as above. The installer doesn't fall back to a slower setup, because a driver update gets you the fast one. |
 | Vulkan: not found | The Vulkan setup needs the Vulkan runtime that comes with GPU drivers. | Install the current driver from your GPU maker, restart, run again. |
+| Network: can't reach huggingface.co or modelscope.cn | The models come from one of these two sites, and both are blocked. | Ask IT to allow one of them, or install on another network. |
 | Install folder: ... is a whole drive / has [ or ] | Uninstall removes the install folder, so it must be a folder of its own, and `[ ]` are wildcards to PowerShell. | Choose a folder such as `-Dir D:\mineru-local`. |
 | Disk: ... needs N GB | Not enough free space on the install drive. | Free space, or install on another drive with `-Dir D:\mineru-local`. |
 | Install folder: the path has non-ASCII characters | Some native libraries fail on such paths. Common when the Windows user name has accents or non-Latin letters. | Use `-Dir C:\mineru-local`. |
@@ -44,7 +45,7 @@ Run the same install command again first: it skips the finished steps and keeps 
 | Getting uv / Python | Network, or antivirus blocking the download | Run again. If antivirus quarantined `uv.exe`, allow it. |
 | Installing MinerU and its libraries | Network interrupted during the large PyTorch download | Run again. |
 | Checking that the GPU engine works | The driver can't run the installed engine | Update the GPU driver, restart, run again. |
-| Downloading the models | Hugging Face unreachable or slow | Run again. If Hugging Face is blocked, set `model.source: modelscope` in `data\mineru\config.yaml`, then run again. |
+| Downloading the models | Neither Hugging Face nor ModelScope could deliver the files (the installer tries ModelScope by itself when Hugging Face fails) | Run again; finished files are kept. On a work network, ask IT to allow `huggingface.co` or `modelscope.cn`. |
 | Asking MinerU to confirm the quality tier | MinerU doesn't see the GPU the installer chose | Update the driver; then `mineru-local doctor`. |
 | Converting a test document | Out of GPU memory, or the engine fails at run time | Close other GPU programs and run `mineru-local test`. If it repeats, open an issue with the log. |
 

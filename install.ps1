@@ -361,11 +361,26 @@ function Test-Machine {
             'Fix: install https://aka.ms/vs/17/release/vc_redist.x64.exe, then run this installer again.')
     }
 
+    $modelSource = $null
     if ($chosen -and $HostProbe) {
         foreach ($h in @(& $HostProbe $chosen.hosts)) {
             Add-Result FAIL "Network: can't reach $h" @(
                 'The installer downloads from this site over HTTPS.',
                 'Fix: check the internet connection; on a work network, a proxy or firewall may block it.')
+        }
+        # The models: from Hugging Face, else from ModelScope, the second official source MinerU supports.
+        $down = @(& $HostProbe @($chosen.model_hosts))
+        $up = @($chosen.model_hosts | Where-Object { $_ -notin $down })
+        if (-not $up) {
+            Add-Result FAIL "Network: can't reach $($chosen.model_hosts -join ' or ')" @(
+                'The models come from Hugging Face, or from ModelScope when Hugging Face is blocked.',
+                'Fix: check the internet connection; on a work network, ask IT to allow one of these sites.')
+        } else {
+            $modelSource = @{ 'huggingface.co' = 'huggingface'; 'modelscope.cn' = 'modelscope' }[$up[0]]
+            if ($up[0] -ne $chosen.model_hosts[0]) {
+                Add-Result WARN "Models: can't reach $($chosen.model_hosts[0]); they will come from ModelScope ($($up[0]))" @(
+                    'ModelScope is the second official source for MinerU''s models: the same files.')
+            }
         }
     }
 
@@ -378,6 +393,7 @@ function Test-Machine {
         Results = @($results)
         Recipe = $chosen
         Gpu = $gpu
+        ModelSource = $modelSource
         Skipped = @($skipped)
     }
 }
@@ -684,7 +700,7 @@ function Invoke-Main {
         $state = [ordered]@{
             tool = 'mineru-local'; app_version = $AppVersion; recipe = $r.id; recipe_version = $r.version
             gpu_index = (Get-CudaIndex $r $report.Gpu); gpu_name = $report.Gpu.Name
-            forced_recipe = $Recipe; no_path = [bool]$NoPath; no_shortcut = [bool]$NoShortcut
+            model_source = $report.ModelSource; forced_recipe = $Recipe; no_path = [bool]$NoPath; no_shortcut = [bool]$NoShortcut
             done = @(if ($resume) { $old.done }); complete = $false
             installed = (Get-Date).ToString('s')
         }

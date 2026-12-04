@@ -139,5 +139,64 @@ class ConfigTest(unittest.TestCase):
             self.assertIn("small_backend: torch", text)  # the rest follows the setup
             self.assertEqual(recipe["mineru_config"]["model"]["source"], "huggingface")  # recipe untouched
 
+
+class ModelSourceTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.layout = core.Layout(Path(self.tmp.name))
+        self.recipe = core.load_recipe(REPO, "windows-nvidia")
+        self.cfg = self.layout.data_mineru / "config.yaml"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def ctx(self, state):
+        return core.Ctx(self.layout, self.recipe, state, Path(self.tmp.name) / "log.txt")
+
+    def test_config_uses_modelscope_when_the_installer_found_hugging_face_unreachable(self):
+        self.layout.data_mineru.mkdir(parents=True)
+        self.cfg.write_text("model:\n  source: huggingface\n", encoding="utf-8")
+        core.step_config(self.ctx({"model_source": "modelscope"}))
+        self.assertIn("source: modelscope", self.cfg.read_text(encoding="utf-8"))
+
+    def test_models_download_falls_back_to_modelscope_when_hugging_face_fails(self):
+        calls = []
+
+        def fake_run(ctx, args, what, fix="", heartbeat=60):
+            source = "modelscope" if "source: modelscope" in self.cfg.read_text(encoding="utf-8") else "huggingface"
+            calls.append((args[1:3], source))
+            if args[1:3] == ["models", "download"] and source == "huggingface":
+                raise core.StepError("connection reset", fix)
+            return ""
+
+        state = {}
+        core.step_config(self.ctx(state))
+        real_run, core.run = core.run, fake_run
+        try:
+            core.step_models(self.ctx(state))
+        finally:
+            core.run = real_run
+        self.assertEqual(calls, [(["models", "download"], "huggingface"), (["models", "download"], "modelscope"),
+                                 (["models", "verify"], "modelscope")])
+        self.assertEqual(state["model_source"], "modelscope")
+
+    def test_models_download_failing_on_modelscope_too_reports_both(self):
+        def fake_run(ctx, args, what, fix="", heartbeat=60):
+            raise core.StepError("no route", fix)
+
+        state = {}
+        core.step_config(self.ctx(state))
+        real_run, core.run = core.run, fake_run
+        try:
+            with self.assertRaises(core.StepError) as e:
+                core.step_models(self.ctx(state))
+        finally:
+            core.run = real_run
+        self.assertIn("ModelScope", e.exception.fix)
+
+    def test_modelscope_keeps_its_cache_inside_the_install(self):
+        env = core.Layout(Path("C:/x")).extra_env(None)
+        self.assertTrue(env["MODELSCOPE_CACHE"].startswith(str(Path("C:/x"))))
+
 if __name__ == "__main__":
     unittest.main()

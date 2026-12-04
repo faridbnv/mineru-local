@@ -2,6 +2,15 @@
 
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.2.0 - 2026-12-04
+
+- Models come from ModelScope (modelscope.cn), MinerU's second official source, when Hugging Face is blocked or a
+  download from it fails. The check refuses only when neither site can be reached.
+- A rerun or upgrade keeps a forced setup, `-NoPath` and `-NoShortcut`, and says when it repairs, updates or changes
+  the setup. Upgrades keep the `model.source` in MinerU's settings.
+- More robust reruns: an install that stopped early continues, a broken `uv.exe` is fetched again, and the installer
+  puts back the environment variables it set in your window. A failed `-Upgrade` download is explained.
+
 ## 0.1.0 - 2026-12-04
 
 First release.

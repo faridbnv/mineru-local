@@ -51,6 +51,7 @@ class Layout:
     def extra_env(self, gpu_index: int | None) -> dict[str, str]:
         """The variables MinerU needs; the shims set the same ones."""
         env = {"MINERU_HOME": str(self.data_mineru), "HF_HOME": str(self.data_hf),
+               "MODELSCOPE_CACHE": str(self.root / "data" / "modelscope"),
                "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
         if gpu_index is not None:
             # CUDA numbers GPUs fastest-first by default; nvidia-smi (where the index came from) uses PCI order.
@@ -222,16 +223,38 @@ def step_config(ctx: Ctx) -> None:
     config = json.loads(json.dumps(ctx.recipe["mineru_config"]))  # a copy
     # The setup decides the engines; where models come from is the user's (modelscope where Hugging Face is blocked).
     old = re.search(r"^\s+source:\s*(\S+)", path.read_text(encoding="utf-8"), re.M) if path.exists() else None
-    if old:
+    if ctx.state.get("model_source") == "modelscope":  # the installer couldn't reach Hugging Face
+        config["model"]["source"] = "modelscope"
+    elif old:
         config["model"]["source"] = old.group(1)
     path.write_text(to_yaml(config), encoding="utf-8")
 
 
+def _model_source(ctx: Ctx) -> str:
+    m = re.search(r"^\s+source:\s*(\S+)", (ctx.layout.data_mineru / "config.yaml").read_text(encoding="utf-8"), re.M)
+    return m.group(1) if m else ""
+
+
+def _use_modelscope(ctx: Ctx) -> None:
+    path = ctx.layout.data_mineru / "config.yaml"
+    text = re.sub(r"^(\s+source:\s*)\S+", r"\g<1>modelscope", path.read_text(encoding="utf-8"), count=1, flags=re.M)
+    path.write_text(text, encoding="utf-8")
+    ctx.state["model_source"] = "modelscope"
+
+
 def step_models(ctx: Ctx) -> None:
     kit, tier = ctx.layout.exe("mineru-kit"), ctx.recipe["tier"]
-    fix = ("Check the internet connection and run the install command again; finished files are kept. If Hugging Face "
-           "is blocked where you are, set model.source to modelscope in data\\mineru\\config.yaml.")
-    run(ctx, [kit, "models", "download", "--tier", tier], "Downloading the models", fix)
+    fix = ("Check the internet connection and run the install command again; finished files are kept. The models come "
+           "from Hugging Face (huggingface.co) or ModelScope (modelscope.cn): a work network must allow one of them.")
+    try:
+        run(ctx, [kit, "models", "download", "--tier", tier], "Downloading the models", fix)
+    except StepError:
+        if _model_source(ctx) != "huggingface":
+            raise
+        # Blocked, cut off or throttled: the same files come from ModelScope, MinerU's second official source.
+        say("      Hugging Face failed; downloading from ModelScope (modelscope.cn) instead")
+        _use_modelscope(ctx)
+        run(ctx, [kit, "models", "download", "--tier", tier], "Downloading the models from ModelScope", fix)
     run(ctx, [kit, "models", "verify", "--tier", tier], "Checking the downloaded models", fix)
 
 

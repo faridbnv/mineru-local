@@ -54,7 +54,8 @@ hardware requirements the PC meets.
 | `python` | Exact Python version. |
 | `lock`, `lock_inputs` | The lock file, and the top-level pins it was compiled from. |
 | `indexes` | Package indexes; the first is the main one. |
-| `hosts` | Sites the install downloads from; checked before installing. |
+| `hosts` | Sites the install downloads from; all must be reachable, checked before installing. |
+| `model_hosts` | Where the models come from, in order of preference: `huggingface.co`, then `modelscope.cn`. One must be reachable; the first that is becomes MinerU's `model.source`, and a failed Hugging Face download switches to ModelScope. |
 | `mineru_config` | Written to MinerU's `config.yaml`. |
 | `tier` | The quality tier whose models are downloaded and tested. |
 | `verify` | Environment checks to run after installing: names of functions in `core.VERIFY`. |

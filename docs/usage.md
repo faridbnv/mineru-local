@@ -61,7 +61,7 @@ leave `model.vlm.engine` and `model.small_backend` as they are, because the down
 
 | Key | Controls |
 |---|---|
-| `model.source` | Where models download from. Change `huggingface` to `modelscope` if Hugging Face is blocked where you are. |
+| `model.source` | Where models download from: `huggingface` or `modelscope`. The installer sets `modelscope` by itself when Hugging Face is blocked or fails. |
 | `model.small_backend` | Runtime for the layout, OCR and table models. |
 | `model.vlm.engine` | Runtime for MinerU2.5-Pro: `lmdeploy` (NVIDIA setups) or `llama-cpp` (Vulkan setup). |
 
