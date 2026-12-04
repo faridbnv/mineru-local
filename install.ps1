@@ -327,6 +327,15 @@ function Test-Machine {
             'Some of MinerU''s native libraries can''t open files in such folders. This is common',
             'when the Windows user name has accents or non-Latin letters.',
             'Fix: choose a plain folder, for example -Dir C:\mineru-local.')
+    } elseif ($Dir -match '[\[\]]') {
+        Add-Result FAIL 'Install folder: the path has [ or ]' @(
+            "  $Dir",
+            'PowerShell reads [ ] in a path as a wildcard, which could make it act on another folder.',
+            'Fix: choose a plain folder, for example -Dir C:\mineru-local.')
+    } elseif ($Dir.TrimEnd('\') -eq ([IO.Path]::GetPathRoot($Dir)).TrimEnd('\')) {
+        Add-Result FAIL "Install folder: $Dir is a whole drive" @(
+            'Uninstall removes the install folder, so it must be a folder of its own.',
+            "Fix: choose a folder on that drive, for example -Dir $($Dir.TrimEnd('\'))\mineru-local.")
     } elseif (-not $Facts.LongPaths -and $Dir.Length -gt 100) {
         Add-Result FAIL "Install folder: the path is $($Dir.Length) characters long" @(
             "Some installed files sit $DeepestFile characters deep inside it, and Windows long paths are off,",
@@ -401,13 +410,16 @@ function Write-CheckReport($Report) {
 function Write-Step([string]$Text) { Write-Host "  $Text" -ForegroundColor Cyan }
 
 function Get-FolderStatus([string]$Path) {
-    if (-not (Test-Path $Path)) { return 'empty' }
-    if (Test-Path (Join-Path $Path 'state.json')) {
-        $s = Read-State $Path
-        if ($s -and -not $s.complete) { return 'partial' }
+    if (-not (Test-Path -LiteralPath $Path)) { return 'empty' }
+    # Ours only with our state (recipe, app_version) and our app folder; another tool may have a state.json.
+    $s = $null
+    try { $s = Read-State $Path } catch { }
+    if ($s -and (Get-Prop $s 'recipe') -and (Get-Prop $s 'app_version') -and
+        (Test-Path -LiteralPath (Join-Path $Path 'app\install.ps1'))) {
+        if (-not $s.complete) { return 'partial' }
         return 'install'
     }
-    if (@(Get-ChildItem -Force $Path).Count -eq 0) { return 'empty' }
+    if (@(Get-ChildItem -Force -LiteralPath $Path).Count -eq 0) { return 'empty' }
     'foreign'
 }
 
@@ -471,14 +483,14 @@ function Get-RunningFrom([string]$Root) {
     @(Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($Root + '\', [StringComparison]::OrdinalIgnoreCase) })
 }
 
-function Set-UserPath([string]$BinDir, [bool]$Add) {
-    $key = 'HKCU:\Environment'
-    $current = (Get-ItemProperty $key -Name Path -ErrorAction SilentlyContinue).Path
+function Set-UserPath([string]$BinDir, [bool]$Add, [string]$Key = 'HKCU:\Environment') {
+    # The raw value: the expanded one would turn entries like %USERPROFILE%\x into fixed paths.
+    $current = (Get-Item $Key).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
     $parts = @($current -split ';' | Where-Object { $_ -and $_.TrimEnd('\') -ne $BinDir.TrimEnd('\') })
     if ($Add) { $parts += $BinDir }
     $value = $parts -join ';'
     if ($value -eq $current) { return }
-    Set-ItemProperty $key -Name Path -Value $value -Type ExpandString
+    Set-ItemProperty $Key -Name Path -Value $value -Type ExpandString
     # Tell Explorer and new terminals that the environment changed (a no-op SetEnvironmentVariable does that).
     [Environment]::SetEnvironmentVariable('MINERU_LOCAL_REFRESH', '1', 'User')
     [Environment]::SetEnvironmentVariable('MINERU_LOCAL_REFRESH', $null, 'User')
@@ -508,31 +520,59 @@ function Resolve-InstallDir {
     $d = $Dir
     if (-not $d) { $d = $env:MINERU_LOCAL_DIR }
     if (-not $d) { $d = Join-Path $env:LOCALAPPDATA 'Programs\mineru-local' }
-    [IO.Path]::GetFullPath($d.Trim().Trim('"'))
+    ConvertTo-InstallDir $d
+}
+
+# Full path without quotes or a trailing backslash (a drive root keeps its own).
+function ConvertTo-InstallDir([string]$Path) {
+    $full = [IO.Path]::GetFullPath($Path.Trim().Trim('"'))
+    if ($full.Length -gt 3) { $full = $full.TrimEnd('\') }
+    $full
+}
+
+# Deletes what the installer made, except bin (see Invoke-Uninstall), and returns what it couldn't.
+# state.json goes last, so an uninstall that hits a locked file can run again.
+function Remove-InstallFiles([string]$Root) {
+    $left = @()
+    foreach ($name in 'venv', 'python', 'app', 'data', 'cache', 'logs') {
+        $p = Join-Path $Root $name
+        if (-not (Test-Path -LiteralPath $p)) { continue }
+        # rmdir removes a junction, not what it points to; Windows PowerShell's Remove-Item follows it.
+        cmd /c "rmdir /s /q `"$p`" 2>nul"
+        if (Test-Path -LiteralPath $p) { $left += $name }
+    }
+    if (-not $left) { Remove-Item -LiteralPath (Join-Path $Root 'state.json') -Force -ErrorAction SilentlyContinue }
+    $left
 }
 
 function Invoke-Uninstall([string]$Root) {
-    $state = Read-State $Root
-    if (-not $state) { Write-Host "No mineru-local install found in $Root." -ForegroundColor Red; return 2 }
+    if ((Get-FolderStatus $Root) -notin 'install', 'partial') { Write-Host "No mineru-local install found in $Root." -ForegroundColor Red; return 2 }
     $running = Get-RunningFrom $Root
     if ($running.Count) {
         Write-Host "MinerU is still running from this folder ($($running[0].ProcessName), process $($running[0].Id))." -ForegroundColor Red
         Write-Host 'Close the MinerU window and any running jobs, then try again.'
         return 1
     }
-    $gb = [math]::Round(((Get-ChildItem -Recurse -Force -File $Root -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum) / 1GB, 1)
+    $gb = [math]::Round(((Get-ChildItem -Recurse -Force -File -LiteralPath $Root -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum) / 1GB, 1)
     Write-Host "This removes $Root ($gb GB, models included), its PATH entry and its Start Menu shortcut."
     if (-not $Yes) {
         if ((Read-Host 'Type Y to uninstall') -notmatch '^[Yy]') { Write-Host 'Nothing was removed.'; return 3 }
     }
+    Set-Location $env:TEMP  # can't delete the folder we stand in
+    $left = @(Remove-InstallFiles $Root)
+    if ($left.Count) {
+        Write-Host "These folders in $Root are in use and were not removed: $($left -join ', ')." -ForegroundColor Red
+        Write-Host 'Close any window, terminal or program using them (antivirus scans can too), then run the uninstall again.'
+        return 1
+    }
     Set-UserPath (Join-Path $Root 'bin') $false
     Remove-OwnShortcut $Root
-    Set-Location $env:TEMP  # can't delete the folder we stand in
-    Get-ChildItem -Force $Root | Where-Object { $_.Name -ne 'bin' } | Remove-Item -Recurse -Force
     # bin\mineru-local.cmd may be the batch file that started us; cmd.exe still reads it when we
-    # return, so the folder goes a few seconds later.
-    Start-Process cmd.exe -WindowStyle Hidden -ArgumentList '/c', "ping -n 5 127.0.0.1 >nul & rmdir /s /q `"$Root`""
+    # return, so bin goes a few seconds later, then the folder if nothing of the user's is left in it.
+    Start-Process cmd.exe -WindowStyle Hidden -ArgumentList '/c', "ping -n 5 127.0.0.1 >nul & rmdir /s /q `"$Root\bin`" & rmdir `"$Root`""
     Write-Host 'mineru-local was removed.' -ForegroundColor Green
+    $kept = @(Get-ChildItem -Force -LiteralPath $Root | Where-Object { $_.Name -ne 'bin' })
+    if ($kept.Count) { Write-Host "Other files in $Root were kept: $(($kept | Select-Object -First 5).Name -join ', ')" }
     0
 }
 
@@ -544,7 +584,7 @@ function Invoke-Main {
 
     if ($Uninstall) { return Invoke-Uninstall $root }
     if ($Upgrade) {
-        if (-not (Read-State $root)) { Write-Host "No mineru-local install found in $root." -ForegroundColor Red; return 2 }
+        if ((Get-FolderStatus $root) -notin 'install', 'partial') { Write-Host "No mineru-local install found in $root." -ForegroundColor Red; return 2 }
         # Run the latest release's installer on this folder, in its own process so its exit code comes back.
         $latest = Join-Path ([IO.Path]::GetTempPath()) 'mineru-local-latest-install.ps1'
         Invoke-WebRequest "https://github.com/$Repo/releases/latest/download/install.ps1" -OutFile $latest -UseBasicParsing
@@ -590,7 +630,7 @@ function Invoke-Main {
             $answer = $answer.Trim().Trim('"')
             if (-not $answer) { break }
             if ($answer -match '^[Nn]$') { Write-Host 'Cancelled. Nothing was installed.'; return 3 }
-            $root = [IO.Path]::GetFullPath($answer)
+            $root = ConvertTo-InstallDir $answer
         }
 
         $running = Get-RunningFrom $root
@@ -637,7 +677,7 @@ function Invoke-Main {
         } else { Write-Step "[1/3] uv $UvVersion is already here" }
 
         Write-Step "[2/3] Getting Python $($r.python) (a private copy inside the folder; your system is not changed)"
-        Invoke-Logged $uv @('python', 'install', $r.python) $log
+        Invoke-Logged $uv @('python', 'install', $r.python, '--no-bin', '--no-registry') $log
 
         $venvPy = Join-Path $root 'venv\Scripts\python.exe'
         $cfg = Join-Path $root 'venv\pyvenv.cfg'

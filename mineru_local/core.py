@@ -130,7 +130,9 @@ def run(ctx: Ctx, args: list, what: str, fix: str = "", heartbeat: int = 60) -> 
 
 
 def say(text: str) -> None:
-    print(text, flush=True)
+    # The console may not hold every character (cp1252 under the installer's pipe): a ? beats a crash.
+    enc = sys.stdout.encoding or "utf-8"
+    print(text.encode(enc, "replace").decode(enc), flush=True)
 
 
 def hardware_info(ctx: Ctx) -> dict:

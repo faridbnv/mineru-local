@@ -165,15 +165,85 @@ Test-Case 'An unfinished install in the folder is continued, and says so' {
     $r = Test-Machine -Facts (New-Facts @(New-Nv 'NVIDIA GeForce RTX 3070' 8.0 8.6)) -Recipes $recipes -Dir $dir -DiskFreeGB 200 -FolderStatus 'partial'
     $r.Ok -and (($r.Results | Where-Object { $_.Title -like 'Install folder*' }).Title -match 'unfinished')
 }
-Test-Case 'A folder with an unfinished install reads as partial, a finished one as install' {
-    $t = Join-Path ([IO.Path]::GetTempPath()) "ml-status-$PID"
+function New-TempDir([string]$Name) {
+    $t = Join-Path ([IO.Path]::GetTempPath()) "$Name-$PID"
+    if (Test-Path $t) { cmd /c rmdir /s /q "`"$t`"" }
     New-Item -ItemType Directory -Force $t | Out-Null
+    $t
+}
+function New-FakeInstall([string]$Root, [bool]$Complete = $true) {
+    New-Item -ItemType Directory -Force "$Root\app", "$Root\bin", "$Root\venv\Lib", "$Root\data" | Out-Null
+    Set-Content "$Root\app\install.ps1" 'x'; Set-Content "$Root\bin\mineru-local.cmd" 'x'; Set-Content "$Root\venv\Lib\a.py" 'x'
+    Write-State $Root @{ app_version = '0.1.0'; recipe = 'windows-nvidia'; complete = $Complete }
+}
+Test-Case 'A folder with an unfinished install reads as partial, a finished one as install' {
+    $t = New-TempDir 'ml-status'
     try {
-        Write-State $t @{ recipe = 'windows-nvidia'; complete = $false }
+        New-FakeInstall $t $false
         $a = Get-FolderStatus $t
-        Write-State $t @{ recipe = 'windows-nvidia'; complete = $true }
+        New-FakeInstall $t $true
         ($a -eq 'partial') -and ((Get-FolderStatus $t) -eq 'install')
     } finally { Remove-Item -Recurse -Force $t }
+}
+Test-Case 'Another tool''s state.json does not make a folder an install' {
+    $t = New-TempDir 'ml-foreign'
+    try {
+        Write-State $t @{ complete = $false; other = 'tool' }
+        $a = Get-FolderStatus $t
+        Write-State $t @{ app_version = '0.1.0'; recipe = 'windows-nvidia'; complete = $true }  # but no app\install.ps1
+        ($a -eq 'foreign') -and ((Get-FolderStatus $t) -eq 'foreign')
+    } finally { Remove-Item -Recurse -Force $t }
+}
+Test-Case 'Uninstall removes only what the installer made, keeps bin for later, and the user''s files' {
+    $t = New-TempDir 'ml-remove'
+    try {
+        New-FakeInstall $t
+        New-Item -ItemType Directory "$t\Books" | Out-Null; Set-Content "$t\Books\b.txt" 'mine'
+        $left = @(Remove-InstallFiles $t)
+        ($left.Count -eq 0) -and (Test-Path "$t\Books\b.txt") -and (Test-Path "$t\bin\mineru-local.cmd") -and
+            -not (Test-Path "$t\venv") -and -not (Test-Path "$t\app") -and -not (Test-Path "$t\state.json")
+    } finally { cmd /c rmdir /s /q "`"$t`"" }
+}
+Test-Case 'Uninstall that hits a locked file keeps state.json so it can run again' {
+    $t = New-TempDir 'ml-locked'
+    $h = $null
+    try {
+        New-FakeInstall $t
+        $h = [IO.File]::Open("$t\venv\Lib\a.py", 'Open', 'Read', 'None')
+        $left = @(Remove-InstallFiles $t)
+        ($left -contains 'venv') -and (Test-Path "$t\state.json")
+    } finally { if ($h) { $h.Close() }; cmd /c rmdir /s /q "`"$t`"" }
+}
+Test-Case 'Uninstall does not follow a junction out of the folder' {
+    $t = New-TempDir 'ml-junction'; $outside = New-TempDir 'ml-outside'
+    try {
+        New-FakeInstall $t
+        Set-Content "$outside\keep.txt" 'shared models'
+        cmd /c mklink /J "`"$t\data\models`"" "`"$outside`"" | Out-Null
+        Remove-InstallFiles $t | Out-Null
+        Test-Path "$outside\keep.txt"
+    } finally { cmd /c rmdir /s /q "`"$t`""; cmd /c rmdir /s /q "`"$outside`"" }
+}
+Test-Case 'Editing the user PATH keeps %VARIABLE% entries unexpanded' {
+    $key = 'HKCU:\Software\mineru-local-test'
+    try {
+        New-Item $key -Force | Out-Null
+        New-ItemProperty $key -Name Path -PropertyType ExpandString -Value '%USERPROFILE%\tools' | Out-Null
+        Set-UserPath 'C:\My Tools\mineru\bin' $true $key
+        $raw = (Get-Item $key).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+        $raw -eq '%USERPROFILE%\tools;C:\My Tools\mineru\bin'
+    } finally { Remove-Item $key -Recurse -Force }
+}
+Test-Case 'A drive root or a path with [ ] is refused as the install folder' {
+    $f = New-Facts @(New-Nv 'NVIDIA GeForce RTX 3070' 8.0 8.6)
+    (-not (Invoke-Check $f '' 'E:\').Ok) -and (-not (Invoke-Check $f '' 'C:\mineru[2]').Ok)
+}
+Test-Case 'A trailing backslash or quotes on the folder are dropped, a drive root is kept' {
+    ((ConvertTo-InstallDir '"C:\My Tools\mineru\" ') -eq 'C:\My Tools\mineru') -and ((ConvertTo-InstallDir 'E:\') -eq 'E:\')
+}
+Test-Case 'Python is installed without touching the registry or ~\.local\bin' {
+    $line = (Get-Content "$PSScriptRoot\..\install.ps1" | Where-Object { $_ -match "@\('python', 'install'" })
+    ($line -match "'--no-registry'") -and ($line -match "'--no-bin'")
 }
 Test-Case 'Uninstall removes the Start Menu shortcut only when it opens this install' {
     $t = Join-Path ([IO.Path]::GetTempPath()) "ml-lnk-$PID"

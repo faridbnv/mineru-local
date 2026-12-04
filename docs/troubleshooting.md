@@ -6,6 +6,13 @@ Every install, test and check writes a log in the `logs` folder of the install; 
 
 Run `mineru-local doctor` at any time: it repeats the installer's checks and tests the installed GPU engine.
 
+## The install command fails at once
+
+| Message | What it means | What to do |
+|---|---|---|
+| Could not create SSL/TLS secure channel | Windows PowerShell on some Windows 10 PCs still uses old TLS versions, which GitHub refuses. | Run this instead: `powershell -ExecutionPolicy ByPass -c "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; irm https://github.com/faridbnv/mineru-local/releases/latest/download/install.ps1 \| iex"` |
+| ... is not digitally signed / running scripts is disabled | The command was pasted without `-ExecutionPolicy ByPass`. | Copy the whole line from the README. |
+
 ## The installer refused this PC
 
 | Message | What it means | What to do |
@@ -17,6 +24,7 @@ Run `mineru-local doctor` at any time: it repeats the installer's checks and tes
 | NVIDIA driver: not found | Windows sees an NVIDIA GPU, but its driver tools are missing. | Install the driver from [nvidia.com/drivers](https://www.nvidia.com/Download/index.aspx), restart, run again. |
 | NVIDIA driver: supports CUDA X, needs Y or newer | The driver is older than the PyTorch build needs. | Same as above. The installer doesn't fall back to a slower setup, because a driver update gets you the fast one. |
 | Vulkan: not found | The Vulkan setup needs the Vulkan runtime that comes with GPU drivers. | Install the current driver from your GPU maker, restart, run again. |
+| Install folder: ... is a whole drive / has [ or ] | Uninstall removes the install folder, so it must be a folder of its own, and `[ ]` are wildcards to PowerShell. | Choose a folder such as `-Dir D:\mineru-local`. |
 | Disk: ... needs N GB | Not enough free space on the install drive. | Free space, or install on another drive with `-Dir D:\mineru-local`. |
 | Install folder: the path has non-ASCII characters | Some native libraries fail on such paths. Common when the Windows user name has accents or non-Latin letters. | Use `-Dir C:\mineru-local`. |
 | Install folder: the path is N characters long | Windows long paths are off and installed files would pass the 260-character limit. | Use a shorter folder, or turn on long paths (the message shows the command). |

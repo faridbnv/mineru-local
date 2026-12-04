@@ -18,6 +18,18 @@ REFERENCE_CONFIG = """model:
 """
 
 
+class SayTest(unittest.TestCase):
+    def test_say_survives_a_console_that_cant_show_progress_bar_characters(self):
+        # The installer pipes our output through PowerShell, where Python writes cp1252; a log tail
+        # with tqdm's block characters must not turn a step's fix into a traceback.
+        import subprocess
+        env = {**__import__("os").environ, "PYTHONIOENCODING": "cp1252", "PYTHONPATH": str(REPO)}
+        r = subprocess.run([sys.executable, "-P", "-c", "from mineru_local import core; core.say('50%|█▌ | 3/6')"],
+                           capture_output=True, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr.decode(errors="replace"))
+        self.assertIn(b"50%|", r.stdout)
+
+
 class YamlTest(unittest.TestCase):
     def test_nvidia_recipe_config_matches_the_reference_install(self):
         recipe = core.load_recipe(REPO, "windows-nvidia")

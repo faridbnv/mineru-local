@@ -35,6 +35,8 @@ jobs:
         run: |
           .\install.ps1 -CheckOnly -Dir "$env:RUNNER_TEMP\mineru-local"
           if ($LASTEXITCODE -ne 2) { throw "Expected exit code 2 (PC refused), got $LASTEXITCODE" }
+          # The runner ends a powershell step with 'exit $LASTEXITCODE'; the expected 2 is a pass here.
+          $global:LASTEXITCODE = 0
 
       - name: Release build
         run: python tools/build_release.py --version v0.0.0-ci --out dist
