@@ -1,0 +1,116 @@
+"""Unit tests for mineru_local.core. Run: python -m unittest discover -s tests"""
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO))
+
+from mineru_local import core  # noqa: E402
+
+REFERENCE_CONFIG = """model:
+  source: huggingface
+  small_backend: torch
+  vlm:
+    engine: lmdeploy
+"""
+
+
+class YamlTest(unittest.TestCase):
+    def test_nvidia_recipe_config_matches_the_reference_install(self):
+        recipe = core.load_recipe(REPO, "windows-nvidia")
+        self.assertEqual(core.to_yaml(recipe["mineru_config"]), REFERENCE_CONFIG)
+
+    def test_scalars_are_written_plainly(self):
+        self.assertEqual(core.to_yaml({"a": True, "b": 3, "c": "x"}), "a: true\nb: 3\nc: x\n")
+
+
+class RecipeTest(unittest.TestCase):
+    def test_every_recipe_in_the_repo_loads(self):
+        for f in (REPO / "recipes").glob("*.json"):
+            core.load_recipe(REPO, f.stem)
+
+    def test_a_recipe_missing_a_key_is_rejected_by_name(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "recipes").mkdir()
+            (Path(d) / "recipes" / "bad.json").write_text(json.dumps({"id": "bad"}), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "lock"):
+                core.load_recipe(Path(d), "bad")
+
+
+class LayoutTest(unittest.TestCase):
+    def test_nvidia_env_pins_the_chosen_gpu_in_pci_order(self):
+        env = core.Layout(Path("C:/x")).extra_env(1)
+        self.assertEqual(env["CUDA_VISIBLE_DEVICES"], "1")
+        self.assertEqual(env["CUDA_DEVICE_ORDER"], "PCI_BUS_ID")
+        self.assertEqual(Path(env["MINERU_HOME"]), Path("C:/x/data/mineru"))
+
+    def test_no_gpu_index_leaves_cuda_alone(self):
+        self.assertNotIn("CUDA_VISIBLE_DEVICES", core.Layout(Path("C:/x")).extra_env(None))
+
+
+class SmokeTest(unittest.TestCase):
+    def test_output_with_the_table_and_the_equation_passes(self):
+        core.check_smoke_output("The energy relation is $E = mc^2$ ...<td>Apple</td><td>3</td>")
+
+    def test_empty_output_fails(self):
+        with self.assertRaises(core.StepError):
+            core.check_smoke_output("")
+
+    def test_output_without_the_table_fails(self):
+        with self.assertRaises(core.StepError):
+            core.check_smoke_output("The energy relation is $E = mc^2$")
+
+
+class HardwareInfoTest(unittest.TestCase):
+    INFO = {"runtimes": [
+        {"name": "torch", "status": "ok", "data": {"backends": {"cuda": {"available": True, "devices": [{"name": "RTX"}]}}}},
+        {"name": "llama-cpp", "status": "ok", "data": {"devices": [
+            {"description": "Intel(R) Iris(R) Xe Graphics", "backend": "vulkan"}]}},
+    ]}
+
+    def test_cuda_available_is_read(self):
+        self.assertEqual(core.cuda_device_names(self.INFO), ["RTX"])
+
+    def test_vulkan_devices_are_read(self):
+        self.assertEqual(core.vulkan_device_names(self.INFO), ["Intel(R) Iris(R) Xe Graphics"])
+
+    def test_missing_runtime_gives_no_devices(self):
+        self.assertEqual(core.vulkan_device_names({"runtimes": []}), [])
+
+
+class ResumeTest(unittest.TestCase):
+    def test_finished_steps_are_skipped_and_new_ones_recorded(self):
+        ran = []
+        steps = [core.Step("a", "first", lambda ctx: ran.append("a")),
+                 core.Step("b", "second", lambda ctx: ran.append("b"))]
+        with tempfile.TemporaryDirectory() as d:
+            layout = core.Layout(Path(d))
+            core.save_state(layout, {"recipe": "windows-nvidia", "gpu_index": 0, "done": ["a"]})
+            code = core.run_install(layout, recipe={}, log=Path(d) / "log.txt", steps=steps)
+            self.assertEqual(code, 0)
+            self.assertEqual(ran, ["b"])
+            self.assertEqual(core.load_state(layout)["done"], ["a", "b"])
+
+    def test_a_failing_step_stops_the_install_and_is_not_recorded(self):
+        def boom(ctx):
+            raise core.StepError("broke", "fix it")
+        steps = [core.Step("a", "first", boom), core.Step("b", "second", lambda ctx: None)]
+        with tempfile.TemporaryDirectory() as d:
+            layout = core.Layout(Path(d))
+            core.save_state(layout, {"recipe": "r", "gpu_index": None, "done": []})
+            code = core.run_install(layout, recipe={}, log=Path(d) / "log.txt", steps=steps)
+            self.assertEqual(code, 1)
+            self.assertEqual(core.load_state(layout)["done"], [])
+
+    def test_state_written_by_windows_powershell_with_a_bom_still_loads(self):
+        with tempfile.TemporaryDirectory() as d:
+            layout = core.Layout(Path(d))
+            layout.state_file.write_bytes(b"\xef\xbb\xbf" + json.dumps({"done": []}).encode())
+            self.assertEqual(core.load_state(layout), {"done": []})
+
+
+if __name__ == "__main__":
+    unittest.main()
