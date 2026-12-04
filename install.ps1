@@ -509,7 +509,10 @@ function Invoke-Uninstall([string]$Root) {
     Set-UserPath (Join-Path $Root 'bin') $false
     Remove-Item (Get-ShortcutPath) -Force -ErrorAction SilentlyContinue
     Set-Location $env:TEMP  # can't delete the folder we stand in
-    Remove-Item -Recurse -Force $Root
+    Get-ChildItem -Force $Root | Where-Object { $_.Name -ne 'bin' } | Remove-Item -Recurse -Force
+    # bin\mineru-local.cmd may be the batch file that started us; cmd.exe still reads it when we
+    # return, so the folder goes a few seconds later.
+    Start-Process cmd.exe -WindowStyle Hidden -ArgumentList '/c', "ping -n 5 127.0.0.1 >nul & rmdir /s /q `"$Root`""
     Write-Host 'mineru-local was removed.' -ForegroundColor Green
     0
 }
@@ -630,7 +633,7 @@ function Invoke-Main {
         # Hand over to the Python core: packages, checks, config, models, test, shims.
         $env:PYTHONPATH = $appDir
         $ErrorActionPreference = 'Continue'
-        & $venvPy -m mineru_local install --log $log | Out-Host
+        & $venvPy -P -m mineru_local install --log $log | Out-Host
         $code = $LASTEXITCODE
         $ErrorActionPreference = 'Stop'
         if ($code -ne 0) {
