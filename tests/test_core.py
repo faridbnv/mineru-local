@@ -124,5 +124,20 @@ class ResumeTest(unittest.TestCase):
             self.assertEqual(core.load_state(layout), {"done": []})
 
 
+
+class ConfigTest(unittest.TestCase):
+    def test_upgrade_keeps_a_model_source_the_user_changed(self):
+        recipe = core.load_recipe(REPO, "windows-nvidia")
+        with tempfile.TemporaryDirectory() as d:
+            layout = core.Layout(Path(d))
+            layout.data_mineru.mkdir(parents=True)
+            cfg = layout.data_mineru / "config.yaml"
+            cfg.write_text("model:\n  source: modelscope\n  small_backend: auto\n", encoding="utf-8")
+            core.step_config(core.Ctx(layout, recipe, {}, Path(d) / "log.txt"))
+            text = cfg.read_text(encoding="utf-8")
+            self.assertIn("source: modelscope", text)
+            self.assertIn("small_backend: torch", text)  # the rest follows the setup
+            self.assertEqual(recipe["mineru_config"]["model"]["source"], "huggingface")  # recipe untouched
+
 if __name__ == "__main__":
     unittest.main()

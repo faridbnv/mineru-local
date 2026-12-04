@@ -174,7 +174,7 @@ function New-TempDir([string]$Name) {
 function New-FakeInstall([string]$Root, [bool]$Complete = $true) {
     New-Item -ItemType Directory -Force "$Root\app", "$Root\bin", "$Root\venv\Lib", "$Root\data" | Out-Null
     Set-Content "$Root\app\install.ps1" 'x'; Set-Content "$Root\bin\mineru-local.cmd" 'x'; Set-Content "$Root\venv\Lib\a.py" 'x'
-    Write-State $Root @{ app_version = '0.1.0'; recipe = 'windows-nvidia'; complete = $Complete }
+    Write-State $Root @{ tool = 'mineru-local'; app_version = '0.1.0'; recipe = 'windows-nvidia'; complete = $Complete }
 }
 Test-Case 'A folder with an unfinished install reads as partial, a finished one as install' {
     $t = New-TempDir 'ml-status'
@@ -190,8 +190,38 @@ Test-Case 'Another tool''s state.json does not make a folder an install' {
     try {
         Write-State $t @{ complete = $false; other = 'tool' }
         $a = Get-FolderStatus $t
-        Write-State $t @{ app_version = '0.1.0'; recipe = 'windows-nvidia'; complete = $true }  # but no app\install.ps1
+        Write-State $t @{ app_version = '0.1.0'; recipe = 'windows-nvidia'; complete = $true }  # no tool = 'mineru-local'
         ($a -eq 'foreign') -and ((Get-FolderStatus $t) -eq 'foreign')
+    } finally { Remove-Item -Recurse -Force $t }
+}
+Test-Case 'An install that stopped before copying its files is still ours to continue' {
+    $t = New-TempDir 'ml-early'
+    try {
+        New-Item -ItemType Directory "$t\bin" | Out-Null
+        Write-State $t @{ tool = 'mineru-local'; app_version = '0.1.0'; recipe = 'windows-nvidia'; complete = $false }
+        (Get-FolderStatus $t) -eq 'partial'
+    } finally { Remove-Item -Recurse -Force $t }
+}
+Test-Case 'A rerun keeps the setup and options chosen at install, unless given again' {
+    $saved = [pscustomobject]@{ forced_recipe = 'windows-gpu'; no_path = $true; no_shortcut = $false }
+    $c = Get-Choices $saved '' $false $false
+    $given = Get-Choices $saved 'windows-nvidia' $false $false
+    ($c.Recipe -eq 'windows-gpu') -and $c.NoPath -and -not $c.NoShortcut -and ($given.Recipe -eq 'windows-nvidia') -and
+        ((Get-Choices $null '' $false $true).NoShortcut)
+}
+Test-Case 'The summary says when it repairs, updates or changes the setup' {
+    $old = [pscustomobject]@{ app_version = $AppVersion; recipe = 'windows-nvidia'; complete = $true }
+    $repair = Get-SummaryTitle 'install' $old 'windows-nvidia'
+    $change = Get-SummaryTitle 'install' $old 'windows-gpu'
+    $older = Get-SummaryTitle 'install' ([pscustomobject]@{ app_version = '0.0.1'; recipe = 'windows-nvidia'; complete = $true }) 'windows-nvidia'
+    ((Get-SummaryTitle 'empty' $null 'windows-nvidia') -eq 'Ready to install') -and ($repair -match 'already installed') -and
+        ($change -match 'windows-nvidia to windows-gpu') -and ($older -match '0\.0\.1')
+}
+Test-Case 'A broken uv.exe left by an interrupted copy is fetched again' {
+    $t = New-TempDir 'ml-uv'
+    try {
+        Set-Content "$t\uv.exe" 'half a file'
+        (-not (Test-UvReady "$t\uv.exe")) -and (-not (Test-UvReady "$t\missing.exe"))
     } finally { Remove-Item -Recurse -Force $t }
 }
 Test-Case 'Uninstall removes only what the installer made, keeps bin for later, and the user''s files' {

@@ -411,11 +411,10 @@ function Write-Step([string]$Text) { Write-Host "  $Text" -ForegroundColor Cyan 
 
 function Get-FolderStatus([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path)) { return 'empty' }
-    # Ours only with our state (recipe, app_version) and our app folder; another tool may have a state.json.
+    # Ours only with our own state.json; another tool may have a file of that name.
     $s = $null
     try { $s = Read-State $Path } catch { }
-    if ($s -and (Get-Prop $s 'recipe') -and (Get-Prop $s 'app_version') -and
-        (Test-Path -LiteralPath (Join-Path $Path 'app\install.ps1'))) {
+    if ($s -and (Get-Prop $s 'tool') -eq 'mineru-local' -and (Get-Prop $s 'recipe') -and (Get-Prop $s 'app_version')) {
         if (-not $s.complete) { return 'partial' }
         return 'install'
     }
@@ -523,6 +522,28 @@ function Resolve-InstallDir {
     ConvertTo-InstallDir $d
 }
 
+# What a rerun or upgrade uses: the options given now, else those saved at install.
+function Get-Choices($Saved, [string]$Recipe, [bool]$NoPath, [bool]$NoShortcut) {
+    @{
+        Recipe     = $(if ($Recipe) { $Recipe } elseif ($Saved) { [string](Get-Prop $Saved 'forced_recipe') } else { '' })
+        NoPath     = $NoPath -or ($Saved -and [bool](Get-Prop $Saved 'no_path'))
+        NoShortcut = $NoShortcut -or ($Saved -and [bool](Get-Prop $Saved 'no_shortcut'))
+    }
+}
+
+function Get-SummaryTitle([string]$Status, $Old, [string]$RecipeId) {
+    if ($Status -ne 'install' -or -not $Old) { return 'Ready to install' }
+    if ($Old.recipe -ne $RecipeId) { return "Ready to update: the setup changes from $($Old.recipe) to $RecipeId (its packages are installed again)" }
+    if ($Old.app_version -ne $AppVersion) { return "Ready to update from $($Old.app_version) to $AppVersion" }
+    "MinerU is already installed here ($AppVersion, $RecipeId). Continuing repairs it and keeps what is already right."
+}
+
+# False for a missing uv.exe, another version, or one cut short by an interrupted copy.
+function Test-UvReady([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return $false }
+    try { [bool]((& $Path --version) -match [regex]::Escape($UvVersion)) } catch { $false }
+}
+
 # Full path without quotes or a trailing backslash (a drive root keeps its own).
 function ConvertTo-InstallDir([string]$Path) {
     $full = [IO.Path]::GetFullPath($Path.Trim().Trim('"'))
@@ -583,11 +604,19 @@ function Invoke-Main {
     Write-Host 'Sets up MinerU 4.3.0 with the MinerU2.5-Pro document model on your GPU.'
 
     if ($Uninstall) { return Invoke-Uninstall $root }
+    $saved = if ((Get-FolderStatus $root) -in 'install', 'partial') { Read-State $root } else { $null }
+    $choice = Get-Choices $saved $Recipe $NoPath $NoShortcut
+    $Recipe = $choice.Recipe; $NoPath = $choice.NoPath; $NoShortcut = $choice.NoShortcut
     if ($Upgrade) {
         if ((Get-FolderStatus $root) -notin 'install', 'partial') { Write-Host "No mineru-local install found in $root." -ForegroundColor Red; return 2 }
         # Run the latest release's installer on this folder, in its own process so its exit code comes back.
         $latest = Join-Path ([IO.Path]::GetTempPath()) 'mineru-local-latest-install.ps1'
-        Invoke-WebRequest "https://github.com/$Repo/releases/latest/download/install.ps1" -OutFile $latest -UseBasicParsing
+        try { Invoke-WebRequest "https://github.com/$Repo/releases/latest/download/install.ps1" -OutFile $latest -UseBasicParsing }
+        catch {
+            Write-Host "Couldn't download the latest installer: $($_.Exception.Message)" -ForegroundColor Red
+            Write-Host 'Check the internet connection and try again. Nothing was changed.'
+            return 1
+        }
         $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $latest, '-Dir', $root)
         if ($Yes) { $argv += '-Yes' }
         if ($NoPath) { $argv += '-NoPath' }
@@ -598,6 +627,10 @@ function Invoke-Main {
 
     $temp = Join-Path ([IO.Path]::GetTempPath()) ('mineru-local-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     New-Item -ItemType Directory $temp | Out-Null
+    # Put back the variables set below, so the user's window (scriptblock form) is left as it was.
+    $envNames = 'UV_CACHE_DIR', 'UV_PYTHON_INSTALL_DIR', 'UV_PYTHON_PREFERENCE', 'UV_NO_CONFIG', 'PYTHONPATH'
+    $envSaved = @{}
+    foreach ($n in $envNames) { $envSaved[$n] = [Environment]::GetEnvironmentVariable($n, 'Process') }
     try {
         $app = Get-AppFiles $Source $temp
         $recipes = Get-Recipes (Join-Path $app 'recipes')
@@ -614,15 +647,20 @@ function Invoke-Main {
             if ($CheckOnly) { Write-Host 'This PC can run this setup. (-CheckOnly: nothing was installed.)' -ForegroundColor Green; return 0 }
 
             $r = $report.Recipe
-            Write-Host 'Ready to install'
+            $old = if ($status -in 'install', 'partial') { Read-State $root } else { $null }
+            $title = Get-SummaryTitle $status $old $r.id
+            $repair = $title -like 'MinerU is already installed*'
+            Write-Host $title
             Write-Host "  Folder     $root"
-            Write-Host "  Downloads  about $($r.download_gb) GB ($($r.download_note))"
-            Write-Host "  Disk use   about $($r.installed_gb) GB after install"
+            if (-not $repair) {
+                Write-Host "  Downloads  about $($r.download_gb) GB ($($r.download_note))"
+                Write-Host "  Disk use   about $($r.installed_gb) GB after install"
+            }
             $also = @()
             if (-not $NoPath) { $also += "adds $root\bin to your PATH" }
             if (-not $NoShortcut) { $also += 'adds "MinerU Local" to the Start Menu' }
             if ($also) { Write-Host "  Also       $($also -join ', ')" }
-            Write-Host '  Time       15-40 minutes, mostly downloads'
+            if (-not $repair) { Write-Host '  Time       15-40 minutes, mostly downloads' }
             Write-Host ''
             if ($Yes) { break }
             try { $answer = Read-Host 'Press Enter to install here, type another folder, or N to cancel' }
@@ -639,7 +677,18 @@ function Invoke-Main {
             return 1
         }
 
-        # Folder, app files and state
+        # State first (it marks the folder as ours, so a rerun continues after any later failure), then folders and app files
+        New-Item -ItemType Directory -Force $root | Out-Null
+        $old = Read-State $root
+        $resume = $old -and -not $old.complete -and $old.recipe -eq $r.id -and $old.app_version -eq $AppVersion
+        $state = [ordered]@{
+            tool = 'mineru-local'; app_version = $AppVersion; recipe = $r.id; recipe_version = $r.version
+            gpu_index = (Get-CudaIndex $r $report.Gpu); gpu_name = $report.Gpu.Name
+            forced_recipe = $Recipe; no_path = [bool]$NoPath; no_shortcut = [bool]$NoShortcut
+            done = @(if ($resume) { $old.done }); complete = $false
+            installed = (Get-Date).ToString('s')
+        }
+        Write-State $root $state
         foreach ($sub in 'bin', 'logs', 'cache', 'data') { New-Item -ItemType Directory -Force (Join-Path $root $sub) | Out-Null }
         $appDir = Join-Path $root 'app'
         if ((Resolve-Path $app).Path -ne $appDir) {
@@ -649,15 +698,6 @@ function Invoke-Main {
             New-Item -ItemType Directory (Join-Path $appDir 'tests') | Out-Null
             Copy-Item (Join-Path $app 'tests\smoke.pdf') (Join-Path $appDir 'tests')
         }
-        $old = Read-State $root
-        $resume = $old -and -not $old.complete -and $old.recipe -eq $r.id -and $old.app_version -eq $AppVersion
-        $state = [ordered]@{
-            app_version = $AppVersion; recipe = $r.id; recipe_version = $r.version
-            gpu_index = (Get-CudaIndex $r $report.Gpu); gpu_name = $report.Gpu.Name
-            done = @(if ($resume) { $old.done }); complete = $false
-            installed = (Get-Date).ToString('s')
-        }
-        Write-State $root $state
         $log = Join-Path $root ("logs\install-{0}.log" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
 
         Write-Host ''
@@ -667,8 +707,7 @@ function Invoke-Main {
         $env:UV_PYTHON_INSTALL_DIR = Join-Path $root 'python'
         $env:UV_PYTHON_PREFERENCE = 'only-managed'
         $env:UV_NO_CONFIG = '1'   # ignore any uv settings of the user's own projects
-        $hasUv = (Test-Path $uv) -and ((& $uv --version) -match [regex]::Escape($UvVersion))
-        if (-not $hasUv) {
+        if (-not (Test-UvReady $uv)) {
             Write-Step "[1/3] Getting uv $UvVersion (the tool that downloads Python and the packages)"
             $zip = Join-Path $temp 'uv.zip'
             Save-Download "https://github.com/astral-sh/uv/releases/download/$UvVersion/uv-x86_64-pc-windows-msvc.zip" $zip $UvSha256
@@ -731,6 +770,7 @@ function Invoke-Main {
         return 1
     } finally {
         Remove-Item -Recurse -Force $temp -ErrorAction SilentlyContinue
+        foreach ($n in $envNames) { [Environment]::SetEnvironmentVariable($n, $envSaved[$n], 'Process') }
     }
 }
 

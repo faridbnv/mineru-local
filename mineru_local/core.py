@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -217,7 +218,13 @@ def step_verify(ctx: Ctx) -> None:
 
 def step_config(ctx: Ctx) -> None:
     ctx.layout.data_mineru.mkdir(parents=True, exist_ok=True)
-    (ctx.layout.data_mineru / "config.yaml").write_text(to_yaml(ctx.recipe["mineru_config"]), encoding="utf-8")
+    path = ctx.layout.data_mineru / "config.yaml"
+    config = json.loads(json.dumps(ctx.recipe["mineru_config"]))  # a copy
+    # The setup decides the engines; where models come from is the user's (modelscope where Hugging Face is blocked).
+    old = re.search(r"^\s+source:\s*(\S+)", path.read_text(encoding="utf-8"), re.M) if path.exists() else None
+    if old:
+        config["model"]["source"] = old.group(1)
+    path.write_text(to_yaml(config), encoding="utf-8")
 
 
 def step_models(ctx: Ctx) -> None:
