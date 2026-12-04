@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Python tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Installer tests (Windows PowerShell 5.1, what users run)
+        shell: powershell
+        run: .\tests\test_install.ps1
+
+      - name: Lint the installer
+        shell: powershell
+        run: |
+          Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
+          $issues = Invoke-ScriptAnalyzer -Path install.ps1 -Severity Error
+          $issues | Format-Table -AutoSize
+          if ($issues) { exit 1 }
+
+      - name: Refusal end to end (this runner has no usable GPU)
+        shell: powershell
+        run: |
+          .\install.ps1 -CheckOnly -Dir "$env:RUNNER_TEMP\mineru-local"
+          if ($LASTEXITCODE -ne 2) { throw "Expected exit code 2 (PC refused), got $LASTEXITCODE" }
+
+      - name: Release build
+        run: python tools/build_release.py --version v0.0.0-ci --out dist
