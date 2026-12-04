@@ -1,0 +1,29 @@
+{
+  "id": "windows-nvidia",
+  "version": "2026.12.0",
+  "order": 1,
+  "title": "MinerU2.5-Pro in full precision on LMDeploy (CUDA)",
+  "summary": "The fastest setup. For NVIDIA GTX 16, RTX 20/30/40 and similar cards with 8 GB or more.",
+  "tested": true,
+  "platform": { "os": "windows", "arch": "x64" },
+  "requires": {
+    "windows_build": 17763,
+    "gpu_vendor": ["nvidia"],
+    "compute_capability": [7.0, 7.5, 8.0, 8.6, 8.9],
+    "vram_gib": 7.5,
+    "ram_gib": 15,
+    "nvidia_driver_cuda": "12.6",
+    "disk_gb": 15
+  },
+  "python": "3.12.16",
+  "lock": "windows-nvidia.lock",
+  "lock_inputs": ["mineru[full]==4.3.0", "torch==2.12.1+cu126", "torchvision==0.27.1+cu126"],
+  "indexes": ["https://pypi.org/simple", "https://download.pytorch.org/whl/cu126"],
+  "hosts": ["pypi.org", "files.pythonhosted.org", "download.pytorch.org", "huggingface.co"],
+  "mineru_config": { "model": { "source": "huggingface", "small_backend": "torch", "vlm": { "engine": "lmdeploy" } } },
+  "tier": "standard",
+  "verify": ["torch_cuda", "lmdeploy_turbomind"],
+  "download_gb": 6,
+  "download_note": "PyTorch with CUDA 2.5 GB, models 3 GB, the rest 0.5 GB",
+  "installed_gb": 9
+}

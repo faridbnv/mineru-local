@@ -1,0 +1,27 @@
+{
+  "id": "windows-gpu",
+  "version": "2026.12.0",
+  "order": 3,
+  "title": "MinerU2.5-Pro (8-bit) on llama.cpp with Vulkan",
+  "summary": "Runs the same model on any recent AMD, Intel or NVIDIA GPU, including integrated graphics. Slower than the LMDeploy setups.",
+  "tested": false,
+  "platform": { "os": "windows", "arch": "x64" },
+  "requires": {
+    "windows_build": 17763,
+    "gpu_vendor": ["nvidia", "amd", "intel"],
+    "ram_gib": 7.5,
+    "vulkan": true,
+    "disk_gb": 6
+  },
+  "python": "3.12.16",
+  "lock": "windows-gpu.lock",
+  "lock_inputs": ["mineru==4.3.0"],
+  "indexes": ["https://pypi.org/simple"],
+  "hosts": ["pypi.org", "files.pythonhosted.org", "huggingface.co"],
+  "mineru_config": { "model": { "source": "huggingface", "small_backend": "auto", "vlm": { "engine": "llama-cpp" } } },
+  "tier": "standard",
+  "verify": ["llama_cpp_vulkan"],
+  "download_gb": 2.5,
+  "download_note": "models 2 GB, the rest 0.5 GB",
+  "installed_gb": 4
+}

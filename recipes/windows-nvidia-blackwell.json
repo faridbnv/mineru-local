@@ -1,0 +1,29 @@
+{
+  "id": "windows-nvidia-blackwell",
+  "version": "2026.12.0",
+  "order": 2,
+  "title": "MinerU2.5-Pro in full precision on LMDeploy (CUDA 12.8, RTX 50 series)",
+  "summary": "The fastest setup for RTX 50 series cards with 8 GB or more. Uses the PyTorch build with Blackwell support.",
+  "tested": false,
+  "platform": { "os": "windows", "arch": "x64" },
+  "requires": {
+    "windows_build": 17763,
+    "gpu_vendor": ["nvidia"],
+    "compute_capability": [12.0],
+    "vram_gib": 7.5,
+    "ram_gib": 15,
+    "nvidia_driver_cuda": "12.8",
+    "disk_gb": 15
+  },
+  "python": "3.12.16",
+  "lock": "windows-nvidia-blackwell.lock",
+  "lock_inputs": ["mineru[full]==4.3.0", "torch==2.11.0+cu128", "torchvision==0.26.0+cu128"],
+  "indexes": ["https://pypi.org/simple", "https://download.pytorch.org/whl/cu128"],
+  "hosts": ["pypi.org", "files.pythonhosted.org", "download.pytorch.org", "huggingface.co"],
+  "mineru_config": { "model": { "source": "huggingface", "small_backend": "torch", "vlm": { "engine": "lmdeploy" } } },
+  "tier": "standard",
+  "verify": ["torch_cuda", "lmdeploy_turbomind"],
+  "download_gb": 6,
+  "download_note": "PyTorch with CUDA 2.5 GB, models 3 GB, the rest 0.5 GB",
+  "installed_gb": 9
+}
