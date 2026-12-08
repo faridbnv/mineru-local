@@ -15,14 +15,12 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # started as a script by the Start Menu shortcut
-from mineru_local import core  # noqa: E402
-from mineru_local import platform_windows as plat  # noqa: E402  (the Mac version will choose platform_macos)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # started as a script by the app launcher
+from mineru_local import core, plat  # noqa: E402
 
 LAYOUT = core.Layout.here()
 KIT = LAYOUT.exe("mineru-kit")
 SAVED = LAYOUT.root / "data" / "ui_settings.json"
-NO_WINDOW = plat.NO_WINDOW
 FILE_TYPES = [
     ("Documents and images", "*.pdf *.png *.jpg *.jpeg *.tiff *.bmp *.webp *.gif *.jp2 "
                              "*.docx *.doc *.pptx *.ppt *.xlsx *.xls *.epub *.html *.htm *.rtf *.odt"),
@@ -48,8 +46,7 @@ FORMATS = [
     ("zip", "Markdown + JSON + the figures as separate image files, packed in one .zip per document."),
     ("middle_json", "Detailed JSON with the position of every block on the page. For programmers."),
 ]
-TIP = ("Before a long run: plug in the charger, set Windows to Best performance, close games, video apps and "
-       "other AI tools (they share the GPU's memory) and run one job at a time.")
+TIP = plat.UI_TIP
 
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 LINE_END = re.compile(r"\r\n|\n|\r(?!$)")  # a lone \r at the end may be half of \r\n: wait for more
@@ -174,7 +171,7 @@ class App:
         lf.grid(row=3, column=0, columnspan=2, sticky="nsew", padx=8, pady=(0, 8))
         lf.columnconfigure(0, weight=1)
         lf.rowconfigure(0, weight=1)
-        self.log = tk.Text(lf, height=10, wrap="none", font=("Consolas", 9), state="disabled")
+        self.log = tk.Text(lf, height=10, wrap="none", font=plat.MONO_FONT, state="disabled")
         self.log.grid(row=0, column=0, sticky="nsew")
         sb = ttk.Scrollbar(lf, command=self.log.yview)
         sb.grid(row=0, column=1, sticky="ns")
@@ -233,7 +230,7 @@ class App:
         return args
 
     def _preview(self):
-        self.cmd.set("mineru-kit " + subprocess.list2cmdline(self._args()))
+        self.cmd.set("mineru-kit " + plat.format_cmd(self._args()))
 
     def _run(self):
         raw, out = self.v["input"].get().strip(), self.v["output"].get().strip()
@@ -254,7 +251,7 @@ class App:
         self._append("> " + self.cmd.get())
         try:
             self.proc = subprocess.Popen([str(KIT), *self._args()], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                         stdin=subprocess.DEVNULL, env=env, cwd=LAYOUT.root, creationflags=NO_WINDOW)
+                                         stdin=subprocess.DEVNULL, env=env, cwd=LAYOUT.root, **plat.popen_kwargs())
         except OSError as exc:
             return messagebox.showerror("MinerU", f"Could not start mineru-kit:\n{exc}")
         self.started, self.progress = time.monotonic(), "Loading the models (about a minute)..."
@@ -356,4 +353,6 @@ if __name__ == "__main__":
         pass
     root = tk.Tk()
     App(root)
+    if sys.platform == "darwin":
+        root.lift()
     root.mainloop()

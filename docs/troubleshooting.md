@@ -18,6 +18,9 @@ Run `mineru-local doctor` at any time: it repeats the installer's checks and tes
 | Message | What it means | What to do |
 |---|---|---|
 | Processor: arm64 (Windows on ARM) | MinerU's GPU engines have no builds for Windows on ARM. | Not fixable on this PC. |
+| Processor: x86_64 (Intel Mac) | MinerU 4.3.0's macOS GPU engines (MLX and llama.cpp Metal) only ship for Apple Silicon (M1 or newer). | Not fixable on an Intel Mac. |
+| Terminal: running under Rosetta 2 (x86_64) on Apple Silicon | Your Mac is Apple Silicon, but Terminal is running in Intel translation mode. | Run `arch -arm64 bash -c "curl -fsSL https://github.com/faridbnv/mineru-local/releases/latest/download/install.sh \| bash"` or uncheck "Open using Rosetta" in Terminal > Get Info. |
+| macOS: ... needs macOS 14 or newer | MinerU's Metal and MLX libraries require macOS 14 (Sonoma) or newer. | Update macOS in System Settings > General > Software Update, then run the install command again. |
 | Windows: ... needs Windows 10 version 1809 | The Windows version is too old for the libraries. | Update Windows, then run the install command again. |
 | Memory: X GB RAM, needs at least 8 GB | MinerU can't load its models with less. | Not fixable with settings. |
 | GPU: none that can run MinerU2.5-Pro | No NVIDIA, AMD or Intel GPU was found, or none meets any setup. The message lists each setup and why it doesn't fit. | Not fixable with settings. If you have such a GPU but it is not listed, install its driver. |
@@ -53,7 +56,7 @@ Run the same install command again first: it skips the finished steps and keeps 
 
 | Symptom | What to do |
 |---|---|
-| `mineru-kit` or `mineru-local` is not recognized | Open a new terminal. If it still fails, the install ran with `-NoPath`; use the full path, `<folder>\bin\mineru-kit.cmd`. |
-| CUDA out-of-memory during a job | Close other GPU programs. Split long books with `-p`. |
+| `mineru-kit` or `mineru-local` is not recognized | Open a new terminal. If it still fails, the install ran with `-NoPath` / `--no-path`; use the full path (`<folder>\bin\mineru-kit.cmd` on Windows, `<folder>/bin/mineru-kit` on macOS). |
+| CUDA or Metal out-of-memory during a job | Close other GPU / AI programs (on Apple Silicon, apps share unified memory). Split long books with `-p`. |
 | Slow, and the GPU stays idle | Run `mineru-local doctor`. On laptops, plug in the charger and check that Windows uses the NVIDIA GPU for Python (Settings > System > Display > Graphics). |
 | `upgrade` or `uninstall` says MinerU is still running | Close the MinerU Local window and wait for running jobs to finish. |

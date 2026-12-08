@@ -2,6 +2,19 @@
 
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.3.0 - 2026-12-08
+
+- **macOS (Apple Silicon) support:** zero-dependency `install.sh` (stock `/bin/bash` 3.2 and `plutil`, no Homebrew or
+  Xcode needed) with pre-flight checks for Apple Silicon, Rosetta 2 detection, macOS 14+, unified memory, disk space,
+  and Hugging Face / ModelScope fallback.
+- Two Apple Silicon setups, chosen from unified memory:
+  - `macos-mlx` 2026.12.0: MinerU 4.3.0, full 16-bit MinerU2.5-Pro on Apple MLX (`mlx-vlm` 0.7.12) + PyTorch MPS, for
+    Macs with 16 GB+ unified memory. Tested on Apple M4 (24 GB).
+  - `macos-metal` 2026.12.0: MinerU 4.3.0, 8-bit GGUF MinerU2.5-Pro on `llama.cpp` (Metal) + PyTorch MPS, for Macs
+    with 8–15 GB unified memory (or via `--recipe macos-metal`). Tested on Apple M4 (24 GB).
+- Multi-OS platform abstraction (`mineru_local/plat.py`, `platform_macos.py`, `platform_windows.py`), per-user
+  `~/Applications/MinerU Local.app` launcher, POSIX `mineru-kit` and `mineru-local` shims, and macOS CI/release jobs.
+
 ## 0.2.0 - 2026-12-04
 
 - Models come from ModelScope (modelscope.cn), MinerU's second official source, when Hugging Face is blocked or a

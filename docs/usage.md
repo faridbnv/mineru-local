@@ -33,9 +33,12 @@ and Pandoc render them.
 
 - Run one book at a time, and split books over about 200 pages into page ranges (`-p 1-200`, then `-p 201-400`),
   each to its own output file. A crash then loses one part, not the whole book.
-- Plug in the charger and set Windows to **Best performance**: laptop GPUs slow down a lot on battery.
-- Set Settings > System > Power > "When plugged in, put my device to sleep after" to **Never**.
-- Close games, video apps and other AI tools: they share the GPU's memory.
+- Plug in the charger. On Windows, set Power mode to **Best performance**; on macOS, ensure Low Power Mode is off so
+  the GPU doesn't throttle.
+- Prevent sleep during long runs: on Windows, Settings > System > Power > "When plugged in, put my device to sleep
+  after" → **Never**; on macOS, System Settings > Battery > Options > "Prevent automatic sleeping on power adapter when
+  the display is off" (or prefix your CLI command with `caffeinate -i`).
+- Close games, video apps and other AI tools: they share the GPU's memory (or unified memory on Apple Silicon).
 - Run one MinerU job at a time, and don't run `mineru-kit webui` next to a parse job.
 
 ## Check the quality before a big batch
@@ -56,14 +59,16 @@ What to look at first:
 
 ## Settings
 
-MinerU's settings file is `data\mineru\config.yaml` inside the install folder. The installer writes it for your setup;
-leave `model.vlm.engine` and `model.small_backend` as they are, because the downloaded models match them.
+MinerU's settings file is `data/mineru/config.yaml` (`data\mineru\config.yaml` on Windows) inside the install folder.
+The installer writes it for your setup; leave `model.vlm.engine` and `model.small_backend` as they are, because the
+downloaded models match them.
 
 | Key | Controls |
 |---|---|
 | `model.source` | Where models download from: `huggingface` or `modelscope`. The installer sets `modelscope` by itself when Hugging Face is blocked or fails. |
-| `model.small_backend` | Runtime for the layout, OCR and table models. |
-| `model.vlm.engine` | Runtime for MinerU2.5-Pro: `lmdeploy` (NVIDIA setups) or `llama-cpp` (Vulkan setup). |
+| `model.small_backend` | Runtime for the layout, OCR and table models (`torch` on NVIDIA CUDA and Apple Silicon MPS; `auto` on Windows Vulkan). |
+| `model.vlm.engine` | Runtime for MinerU2.5-Pro: `lmdeploy` (Windows NVIDIA), `mlx` (macOS 16 GB+), or `llama-cpp` (Windows Vulkan and macOS 8 GB+). |
 
 MinerU sends anonymous usage statistics by default; your documents are never sent. To turn this off, tick "Turn off
-usage statistics" in the window, or run `setx MINERU_TELEMETRY_DISABLED 1` once and open a new terminal.
+usage statistics" in the window, or set `MINERU_TELEMETRY_DISABLED=1` (`setx MINERU_TELEMETRY_DISABLED 1` on Windows,
+or `export MINERU_TELEMETRY_DISABLED=1` in `~/.zshrc` on macOS) and open a new terminal.

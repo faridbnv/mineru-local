@@ -6,7 +6,7 @@ on:
   pull_request:
 
 jobs:
-  test:
+  test-windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -40,3 +40,38 @@ jobs:
 
       - name: Release build
         run: python tools/build_release.py --version v0.0.0-ci --out dist
+
+  test-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Python tests
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Installer tests (macOS stock /bin/bash 3.2)
+        run: /bin/bash tests/test_install.sh
+
+      - name: Syntax and lint check
+        run: |
+          /bin/bash -n install.sh tests/test_install.sh
+          if command -v shellcheck >/dev/null 2>&1; then
+            shellcheck -S warning install.sh tests/test_install.sh
+          fi
+
+      - name: Check-only end to end (Apple Silicon runner)
+        run: |
+          rc=0
+          /bin/bash install.sh --check-only --dir "$RUNNER_TEMP/mineru-local" || rc=$?
+          # Runner may have 7 GB (refused, code 2) or 14 GB (passes, code 0); neither should crash (code 1).
+          if [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ]; then
+            echo "Unexpected exit code $rc" >&2
+            exit 1
+          fi
+
+      - name: Release build
+        run: python3 tools/build_release.py --version v0.0.0-ci --out dist

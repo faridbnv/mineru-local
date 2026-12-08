@@ -8,7 +8,23 @@ permissions:
   contents: write
 
 jobs:
+  test-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Python tests
+        run: python3 -m unittest discover -s tests
+
+      - name: macOS installer tests
+        run: /bin/bash tests/test_install.sh
+
   release:
+    needs: [test-macos]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -32,5 +48,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >
           gh release create ${{ github.ref_name }}
-          dist/install.ps1 dist/mineru-local-app.zip dist/SHA256SUMS
+          dist/install.ps1 dist/install.sh dist/mineru-local-app.zip dist/SHA256SUMS
           --title "mineru-local ${{ github.ref_name }}" --notes-file dist/NOTES.md

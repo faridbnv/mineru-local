@@ -78,9 +78,16 @@ class SmokeTest(unittest.TestCase):
 
 class HardwareInfoTest(unittest.TestCase):
     INFO = {"runtimes": [
-        {"name": "torch", "status": "ok", "data": {"backends": {"cuda": {"available": True, "devices": [{"name": "RTX"}]}}}},
+        {"name": "torch", "status": "ok", "data": {"backends": {
+            "cuda": {"available": True, "devices": [{"name": "RTX"}]},
+            "mps": {"available": True},
+        }}},
         {"name": "llama-cpp", "status": "ok", "data": {"devices": [
             {"description": "Intel(R) Iris(R) Xe Graphics", "backend": "vulkan"}]}},
+        {"name": "mlx-vlm", "status": "ok", "data": {"version": "0.7.12"}},
+    ]}
+    MAC_LLAMA_INFO = {"runtimes": [
+        {"name": "llama-cpp", "status": "ok", "data": {"backend": "platform_native"}},
     ]}
 
     def test_cuda_available_is_read(self):
@@ -88,6 +95,18 @@ class HardwareInfoTest(unittest.TestCase):
 
     def test_vulkan_devices_are_read(self):
         self.assertEqual(core.vulkan_device_names(self.INFO), ["Intel(R) Iris(R) Xe Graphics"])
+
+    def test_mps_available_is_read(self):
+        self.assertTrue(core.mps_available(self.INFO))
+        self.assertFalse(core.mps_available({"runtimes": []}))
+
+    def test_mlx_vlm_version_is_read(self):
+        self.assertEqual(core.mlx_vlm_version(self.INFO), "0.7.12")
+        self.assertIsNone(core.mlx_vlm_version({"runtimes": []}))
+
+    def test_llama_cpp_native_ok_is_read(self):
+        self.assertTrue(core.llama_cpp_native_ok(self.MAC_LLAMA_INFO))
+        self.assertFalse(core.llama_cpp_native_ok({"runtimes": []}))
 
     def test_missing_runtime_gives_no_devices(self):
         self.assertEqual(core.vulkan_device_names({"runtimes": []}), [])

@@ -3,18 +3,19 @@
 # mineru-local
 
 **Turn PDFs into clean Markdown on your own GPU.**<br>
-One command checks your Windows PC, then sets up [MinerU](https://github.com/opendatalab/MinerU) with the
-[MinerU2.5-Pro](https://huggingface.co/opendatalab/MinerU2.5-Pro-2605-1.2B) model, tuned to your graphics card.
+One command checks your Windows PC or Apple Silicon Mac, then sets up [MinerU](https://github.com/opendatalab/MinerU)
+with the [MinerU2.5-Pro](https://huggingface.co/opendatalab/MinerU2.5-Pro-2605-1.2B) model, tuned to your hardware.
 
 [![Release](https://img.shields.io/github/v/release/faridbnv/mineru-local)](https://github.com/faridbnv/mineru-local/releases)
 [![CI](https://github.com/faridbnv/mineru-local/actions/workflows/ci.yml/badge.svg)](https://github.com/faridbnv/mineru-local/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4)
+![macOS 14+ Apple Silicon](https://img.shields.io/badge/macOS-14%2B%20Apple%20Silicon-000000)
 
 </div>
 
 MinerU reads books, papers and scans and writes them out as Markdown: equations as LaTeX, tables as HTML, in the
-right reading order. Everything runs on your PC; no document leaves it.
+right reading order. Everything runs on your machine; no document leaves it.
 
 > [!NOTE]
 > This is an unofficial installer. It is not affiliated with OpenDataLab or the MinerU project. It downloads MinerU,
@@ -22,22 +23,33 @@ right reading order. Everything runs on your PC; no document leaves it.
 
 ## Install
 
+### Windows
+
 Open **PowerShell** (no administrator rights needed) and paste:
 
 ```powershell
 powershell -ExecutionPolicy ByPass -c "irm https://github.com/faridbnv/mineru-local/releases/latest/download/install.ps1 | iex"
 ```
 
+### macOS (Apple Silicon)
+
+Open **Terminal** (no administrator rights, Homebrew or Xcode needed) and paste:
+
+```bash
+curl -fsSL https://github.com/faridbnv/mineru-local/releases/latest/download/install.sh | bash
+```
+
 The installer:
 
-1. **Checks your PC first.** If it can't run the model, it says exactly why and what you can do, and stops before
+1. **Checks your machine first.** If it can't run the model, it says exactly why and what you can do, and stops before
    anything large is downloaded.
-2. **Picks the setup that fits your GPU** (see [What you need](#what-you-need)) and tells you which one and why.
+2. **Picks the setup that fits your GPU and memory** (see [What you need](#what-you-need)) and tells you which one and
+   why.
 3. **Shows what it will do** (folder, download size, disk use) and waits for you to press Enter.
 4. **Installs everything into one folder**, downloads the models, and converts a test document on your GPU to prove
    it works.
 
-It takes 15 to 40 minutes, mostly downloading. If anything stops it, run the same command again: it continues where
+It takes 5 to 40 minutes, mostly downloading. If anything stops it, run the same command again: it continues where
 it stopped.
 
 <details>
@@ -72,42 +84,53 @@ This PC can't run MinerU2.5-Pro with this installer yet (1 problem(s) above). No
 
 ### Choose the folder, or other options
 
-By default everything goes into `%LOCALAPPDATA%\Programs\mineru-local`, the per-user program folder. To put it
-somewhere else, for example on a drive with more space, type another folder at the confirmation prompt, or pass
-options like this:
+By default everything goes into `%LOCALAPPDATA%\Programs\mineru-local` on Windows or
+`~/Library/Application Support/mineru-local` on macOS. To put it somewhere else, for example on a drive with more
+space, type another folder at the confirmation prompt, or pass options:
 
+**Windows:**
 ```powershell
 & ([scriptblock]::Create((irm https://github.com/faridbnv/mineru-local/releases/latest/download/install.ps1))) -Dir D:\mineru-local
 ```
 
-| Option | What it does |
-|---|---|
-| `-Dir <folder>` | Install here. The `MINERU_LOCAL_DIR` environment variable does the same. |
-| `-CheckOnly` | Only check this PC and show which setup it would get. Downloads nothing. |
-| `-Recipe <setup>` | Use this setup instead of the automatic choice, if the PC meets its requirements. |
-| `-Yes` | Don't ask for confirmation. |
-| `-NoPath` | Don't add the commands to your PATH. |
-| `-NoShortcut` | Don't add "MinerU Local" to the Start Menu. |
+**macOS:**
+```bash
+curl -fsSL https://github.com/faridbnv/mineru-local/releases/latest/download/install.sh | bash -s -- --dir ~/mineru-local
+```
+
+| Windows option | macOS option | What it does |
+|---|---|---|
+| `-Dir <folder>` | `--dir <folder>` | Install here. The `MINERU_LOCAL_DIR` environment variable does the same. |
+| `-CheckOnly` | `--check-only` | Only check this machine and show which setup it would get. Downloads nothing. |
+| `-Recipe <setup>` | `--recipe <setup>` | Use this setup instead of the automatic choice, if the machine meets its requirements. |
+| `-Yes` | `--yes` | Don't ask for confirmation. |
+| `-NoPath` | `--no-path` | Don't add the commands to your PATH. |
+| `-NoShortcut` | `--no-shortcut` | Don't add the "MinerU Local" launcher (Start Menu on Windows, `~/Applications` on macOS). |
 
 ## What you need
 
-- Windows 10 (version 1809 or later) or Windows 11, 64-bit, on an Intel or AMD processor.
-- A GPU from one of the setups below, with a current driver.
-- 15 GB of free disk space (6 GB for the Vulkan setup) and an internet connection for the install. The models come
-  from Hugging Face; where it is blocked or fails, the installer gets the same files from ModelScope (modelscope.cn),
-  the second official source for MinerU's models.
-- No administrator rights, and no Python: the installer brings its own.
+- **Windows:** Windows 10 (version 1809 or later) or Windows 11, 64-bit (x64), with a GPU from the table below and a
+  current driver.
+- **macOS:** macOS 14 (Sonoma) or later on **Apple Silicon** (M1, M2, M3, M4 or newer) with at least 8 GB unified
+  memory.
+- Free disk space (6 to 15 GB depending on setup) and an internet connection for the install. The models come from
+  Hugging Face; where it is blocked or fails, the installer gets the same files from ModelScope (modelscope.cn), the
+  second official source for MinerU's models.
+- No administrator rights, no Homebrew, and no Python: the installer brings its own.
 
-The installer chooses the first setup your PC qualifies for:
+The installer chooses the first setup for your OS that your machine qualifies for:
 
-| Setup | For | How it runs the model | Status |
-|---|---|---|---|
-| `windows-nvidia` | NVIDIA GTX 16, RTX 20, 30 and 40 series, and workstation cards of those generations, with **8 GB or more** of video memory, and **16 GB RAM** | Full 16-bit model on LMDeploy (CUDA). Fastest. | Tested |
-| `windows-nvidia-blackwell` | NVIDIA RTX 50 series with 8 GB or more, and 16 GB RAM | Same, with the PyTorch build for Blackwell | Expected to work |
-| `windows-gpu` | Any other recent GPU: AMD Radeon, Intel Arc, Intel or AMD integrated graphics, NVIDIA cards under 8 GB, or any PC with 8 to 15 GB RAM | 8-bit copy of the same model on llama.cpp with Vulkan. Slower. | Expected to work |
+| Setup | OS | For | How it runs the model | Status |
+|---|---|---|---|---|
+| `windows-nvidia` | Windows | NVIDIA GTX 16, RTX 20, 30 and 40 series, and workstation cards of those generations, with **8 GB or more** of video memory, and **16 GB RAM** | Full 16-bit model on LMDeploy (CUDA), small models on PyTorch CUDA. Fastest. | Tested |
+| `windows-nvidia-blackwell` | Windows | NVIDIA RTX 50 series with 8 GB or more, and 16 GB RAM | Same, with the PyTorch build for Blackwell | Expected to work |
+| `windows-gpu` | Windows | Any other recent GPU: AMD Radeon, Intel Arc, Intel or AMD integrated graphics, NVIDIA cards under 8 GB, or any PC with 8 to 15 GB RAM | 8-bit copy of the same model on llama.cpp with Vulkan. Slower. | Expected to work |
+| `macos-mlx` | macOS | Apple Silicon (M1 or newer) with **16 GB or more** of unified memory, macOS 14+ | Full 16-bit model on Apple MLX (Metal), small models on PyTorch MPS. | Tested (M4 24 GB) |
+| `macos-metal` | macOS | Apple Silicon (M1 or newer) with **8 to 15 GB** of unified memory (or any Apple Silicon Mac via `--recipe macos-metal`), macOS 14+ | 8-bit copy of the same model on llama.cpp (Metal), small models on PyTorch MPS. Smaller disk and memory footprint. | Tested (M4 24 GB) |
 
-PCs without a GPU, with less than 8 GB of RAM, or with an ARM processor are refused, with the reason. If a problem
-can be fixed, such as an old NVIDIA driver, the installer tells you how instead of choosing a slower setup.
+PCs without a GPU, Windows on ARM, Intel Macs, and machines with less than 8 GB of memory are refused, with the reason.
+If a problem can be fixed—such as an old NVIDIA driver, macOS older than 14, or Terminal running under Rosetta 2—the
+installer tells you how instead of choosing a slower setup.
 
 "Expected to work" means it follows MinerU's own hardware support and runs on the tested machine, but hasn't been
 tried on that hardware yet. [Reports](https://github.com/faridbnv/mineru-local/issues) are very welcome.
@@ -116,8 +139,8 @@ tried on that hardware yet. [Reports](https://github.com/faridbnv/mineru-local/i
 
 ### The window
 
-Open **MinerU Local** from the Start Menu. Choose a document or a folder, where to save, the quality, and press
-**Run**. Every option has a one-line explanation next to it.
+Open **MinerU Local** from the Start Menu (Windows) or Applications / Spotlight (macOS). Choose a document or a folder,
+where to save, the quality, and press **Run**. Every option has a one-line explanation next to it.
 
 <p align="center"><img src="docs/images/window.png" alt="The MinerU Local window: input, output folder, quality and Run" width="600"></p>
 
@@ -165,9 +188,10 @@ mineru-local\
   logs\       a log of every install, test and check
 ```
 
-Outside the folder it changes two things, and only with your OK at the prompt: it adds `bin` to **your** PATH, and
-it adds a **MinerU Local** Start Menu shortcut. `mineru-local uninstall` removes the folder (models included), the
-PATH entry and the shortcut.
+Outside the folder it changes two things, and only with your OK at the prompt: it adds `bin` to **your** PATH (User
+PATH on Windows; `~/.zprofile` / `~/.zshrc` on macOS), and it adds a **MinerU Local** launcher (Start Menu shortcut on
+Windows; `~/Applications/MinerU Local.app` on macOS). `mineru-local uninstall` removes the folder (models included),
+the PATH entry and the launcher.
 
 Versions are pinned: every package, down to the last dependency, is the exact version tested together, so installing
 next month gives the same result as today.
@@ -187,14 +211,13 @@ The installer explains every problem it finds. For more, including what to do wh
 
 ## How it works
 
-`install.ps1` collects facts about the PC, compares them with the
-[recipes](recipes) (one JSON file per setup: requirements, pinned versions, MinerU settings), and refuses or picks
-one. It then fetches [uv](https://github.com/astral-sh/uv), a private Python, and hands over to a small Python
-package that installs the pinned packages, checks the GPU engine, writes MinerU's settings, downloads the models and
-runs the test. A new MinerU version, model or kind of hardware is a new recipe, not a new installer. The design is in
-[docs/design.md](docs/design.md); [CONTRIBUTING.md](CONTRIBUTING.md) explains how to add a recipe.
-
-macOS (Apple Silicon) support is planned.
+`install.ps1` (Windows) and `install.sh` (macOS) collect facts about the machine using built-in OS tools, compare them
+with the [recipes](recipes) (one JSON file per setup: requirements, pinned versions, MinerU settings), and refuse or
+pick one. They then fetch [uv](https://github.com/astral-sh/uv), a private Python, and hand over to a shared,
+stdlib-only Python package (`mineru_local`) that installs the pinned packages, checks the GPU engine, writes MinerU's
+settings, downloads the models and runs the test. A new MinerU version, model or kind of hardware is a new recipe, not
+a new installer. The design is in [docs/design.md](docs/design.md); [CONTRIBUTING.md](CONTRIBUTING.md) explains how to
+add a recipe.
 
 ## License and credits
 
@@ -202,5 +225,5 @@ The installer and tools in this repository are under the [MIT license](LICENSE).
 
 They install software under its own licenses: [MinerU](https://github.com/opendatalab/MinerU) under the MinerU Open
 Source License (Apache 2.0 with additional terms), the [MinerU2.5-Pro model](https://huggingface.co/opendatalab/MinerU2.5-Pro-2605-1.2B)
-under Apache 2.0, and PyTorch, LMDeploy, llama.cpp and uv under theirs. All credit for the document parsing goes to
+under Apache 2.0, and PyTorch, LMDeploy, MLX, llama.cpp and uv under theirs. All credit for the document parsing goes to
 the [MinerU team](https://github.com/opendatalab/MinerU).

@@ -322,12 +322,16 @@ README.md  LICENSE (MIT)  CHANGELOG.md
 
 A new MinerU or model version is a new recipe version: a new lock from a tested install, plus a CHANGELOG entry. New hardware support is a new recipe file. If a future version needs a one-off data change, the core gets a migration keyed on the recipe version found in `state.json`. There are none now.
 
-### Adding macOS (later)
+### macOS (Apple Silicon)
 
-- `install.sh` with the same checks, done the Mac way: Apple Silicon, macOS 14+, unified memory, disk. It reads the recipes with the built-in `plutil`.
-- `recipes/macos-arm.json` and its lock: base `mineru`, engine `llama-cpp` on Metal.
-- `platform_macos.py`: a shim in `~/.local/bin`, a `.command` or app launcher, and `kill` of the process group.
-- The UI already routes its OS-specific calls (open folder, kill process tree, the path to the venv executable) through `platform_*`.
+- `install.sh` implements the same pre-flight checks, recipe selection, resumable bootstrap, upgrade, and uninstall flow using only built-in macOS tools (`/bin/bash` 3.2, `/usr/bin/plutil`, `sysctl`, `sw_vers`, `pmset`, `df`, `curl`, `shasum`, `tar`, `unzip`)—no Homebrew, Xcode Command Line Tools, or pre-installed Python required.
+- Explicit Rosetta 2 detection (`sysctl.proc_translated == 1`) refuses with the `arch -arm64` fix rather than misreporting an Apple Silicon Mac as Intel.
+- Two Apple Silicon recipes (`platform.os == "macos"`), both using PyTorch MPS for small models (`small_backend: torch`):
+  - `macos-mlx` (`order: 1`, 16 GB+ unified memory, macOS 14+): full 16-bit `MinerU2.5-Pro` on Apple MLX (`mlx-vlm==0.7.12`), ~5.0 GB installed.
+  - `macos-metal` (`order: 2`, 8–15 GB unified memory, macOS 14+): 8-bit Q8_0 GGUF `MinerU2.5-Pro` on `llama.cpp` (Metal), ~3.4 GB installed.
+- `mineru_local/plat.py` dispatches cleanly to `platform_windows.py` or `platform_macos.py`.
+- `platform_macos.py` writes relative-root POSIX shims in `bin/`, kills full process groups (`start_new_session=True` + `os.killpg`), opens folders via `open`, and launches the per-user `~/Applications/MinerU Local.app` bundle (created without admin rights, ownership-checked on uninstall).
+- Default install directory on macOS: `~/Library/Application Support/mineru-local`. PATH integration appends `<root>/bin` at the end of `$PATH` via an idempotent `# mineru-local` marker line in `~/.zprofile` and `~/.zshrc` so our private `uv` never shadows Homebrew's `uv`.
 
 ### CLI
 

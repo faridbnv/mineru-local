@@ -8,7 +8,18 @@ from pathlib import Path
 
 from .core import Layout
 
-NO_WINDOW = subprocess.CREATE_NO_WINDOW
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+DRIVER_FIX = ("Update the GPU driver (nvidia.com/drivers, amd.com/support or intel.com/support), restart Windows, "
+              "and run the install command again.")
+UI_TIP = ("Before a long run: plug in the charger, set Windows to Best performance, close games, video apps and "
+          "other AI tools (they share the GPU's memory) and run one job at a time.")
+MONO_FONT = ("Consolas", 9)
+DESCRIPTION = """Look after the MinerU install in this folder.
+To convert documents, open "MinerU Local" from the Start Menu, or use MinerU's own command:
+  mineru-kit parse "C:\\Books\\book.pdf" -o "C:\\Books\\out\\book.md"
+"""
+UNINSTALL_HELP = "remove this install, its PATH entry and its Start Menu shortcut"
 
 _HEAD = '@echo off\nsetlocal\nfor %%I in ("%~dp0..") do set "ROOT=%%~fI"\n'
 
@@ -47,6 +58,10 @@ def write_shims(layout: Layout, gpu_index: int | None) -> None:
                + '"%ROOT%\\venv\\Scripts\\python.exe" -P -m mineru_local %*\nexit /b %ERRORLEVEL%\n')
 
 
+def popen_kwargs() -> dict:
+    return {"creationflags": NO_WINDOW}
+
+
 def kill_tree(pid: int) -> None:
     # MinerU starts worker processes; kill the whole tree so the GPU memory is freed.
     subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True, creationflags=NO_WINDOW)
@@ -58,3 +73,17 @@ def open_folder(path: Path) -> None:
 
 def start_detached(args: list[str], env: dict[str, str]) -> None:
     subprocess.Popen(args, env=env, creationflags=subprocess.DETACHED_PROCESS | NO_WINDOW, close_fds=True)
+
+
+def launch_ui(layout: Layout) -> None:
+    pythonw = layout.exe("pythonw")
+    start_detached([str(pythonw), str(layout.app / "mineru_local" / "ui.pyw")], dict(os.environ))
+
+
+def check_command(layout: Layout, recipe_id: str) -> list[str]:
+    return ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(layout.app / "install.ps1"),
+            "-CheckOnly", "-Dir", str(layout.root), "-Recipe", recipe_id]
+
+
+def format_cmd(args: list) -> str:
+    return subprocess.list2cmdline([str(a) for a in args])

@@ -1,0 +1,26 @@
+{
+  "id": "macos-metal",
+  "version": "2026.12.0",
+  "order": 2,
+  "title": "MinerU2.5-Pro (8-bit) on llama.cpp with Metal",
+  "summary": "Compact setup for Apple Silicon Macs with 8 GB of unified memory (also available on any Apple Silicon Mac).",
+  "tested": true,
+  "platform": { "os": "macos", "arch": "arm64" },
+  "requires": {
+    "macos_major": 14,
+    "ram_gib": 7.5,
+    "disk_gb": 6
+  },
+  "python": "3.12.16",
+  "lock": "macos-metal.lock",
+  "lock_inputs": ["mineru==4.3.0"],
+  "indexes": ["https://pypi.org/simple"],
+  "hosts": ["pypi.org", "files.pythonhosted.org"],
+  "model_hosts": ["huggingface.co", "modelscope.cn"],
+  "mineru_config": { "model": { "source": "huggingface", "small_backend": "torch", "vlm": { "engine": "llama-cpp" } } },
+  "tier": "standard",
+  "verify": ["torch_mps", "llama_cpp_metal"],
+  "download_gb": 3,
+  "download_note": "models 2 GB, Python libraries 0.8 GB",
+  "installed_gb": 3.5
+}

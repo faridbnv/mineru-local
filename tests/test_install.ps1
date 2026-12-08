@@ -312,6 +312,9 @@ Test-Case 'The CUDA device index is kept for NVIDIA setups only' {
     $byId = @{}; foreach ($x in $recipes) { $byId[$x.id] = $x }
     ((Get-CudaIndex $byId['windows-nvidia'] $nv) -eq 1) -and ($null -eq (Get-CudaIndex $byId['windows-gpu'] $nv))
 }
+Test-Case 'Get-Recipes returns only Windows setups (ignores macOS recipes)' {
+    @($recipes | Where-Object { $_.platform.os -ne 'windows' }).Count -eq 0 -and $recipes.Count -ge 3
+}
 
 if ($script:failed) { Write-Host "$script:failed test(s) failed" -ForegroundColor Red; exit 1 }
 Write-Host 'All install.ps1 tests passed'

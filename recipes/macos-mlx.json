@@ -1,0 +1,26 @@
+{
+  "id": "macos-mlx",
+  "version": "2026.12.0",
+  "order": 1,
+  "title": "MinerU2.5-Pro in full precision on Apple MLX (Metal)",
+  "summary": "The fastest full-precision setup for Apple Silicon Macs with 16 GB or more of unified memory.",
+  "tested": true,
+  "platform": { "os": "macos", "arch": "arm64" },
+  "requires": {
+    "macos_major": 14,
+    "ram_gib": 15,
+    "disk_gb": 8
+  },
+  "python": "3.12.16",
+  "lock": "macos-mlx.lock",
+  "lock_inputs": ["mineru==4.3.0", "mlx-vlm==0.7.12"],
+  "indexes": ["https://pypi.org/simple"],
+  "hosts": ["pypi.org", "files.pythonhosted.org"],
+  "model_hosts": ["huggingface.co", "modelscope.cn"],
+  "mineru_config": { "model": { "source": "huggingface", "small_backend": "torch", "vlm": { "engine": "mlx" } } },
+  "tier": "standard",
+  "verify": ["torch_mps", "mlx_metal"],
+  "download_gb": 4,
+  "download_note": "models 3 GB, Python libraries 1 GB",
+  "installed_gb": 5
+}

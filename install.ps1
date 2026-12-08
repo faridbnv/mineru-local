@@ -53,7 +53,7 @@ $VendorNames = @{ nvidia = 'NVIDIA'; amd = 'AMD'; intel = 'Intel' }
 function Get-Recipes([string]$Path) {
     @(Get-ChildItem -Path $Path -Filter '*.json' | ForEach-Object {
         Get-Content -Raw -Encoding UTF8 $_.FullName | ConvertFrom-Json
-    } | Sort-Object order)
+    } | Where-Object { $_.platform.os -eq 'windows' } | Sort-Object order)
 }
 
 # Memory is sold in multiples of 8 GB but reported a little lower, so the minimums sit just

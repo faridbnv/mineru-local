@@ -3,17 +3,11 @@ from __future__ import annotations
 
 import argparse
 import datetime
-import os
 import subprocess
 import sys
 from importlib import metadata
 
-from . import core
-
-DESCRIPTION = """Look after the MinerU install in this folder.
-To convert documents, open "MinerU Local" from the Start Menu, or use MinerU's own command:
-  mineru-kit parse "C:\\Books\\book.pdf" -o "C:\\Books\\out\\book.md"
-"""
+from . import core, plat
 
 
 def _ctx(layout: core.Layout, name: str) -> core.Ctx:
@@ -35,9 +29,7 @@ def cmd_doctor(layout: core.Layout) -> int:
         core.say("The install is not finished. Run the install command again to complete it.")
         problems += 1
     # The same checks the installer ran before installing, for the setup that was installed.
-    ps = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(layout.app / "install.ps1"),
-          "-CheckOnly", "-Dir", str(layout.root), "-Recipe", ctx.state["recipe"]]
-    problems += subprocess.run(ps).returncode != 0
+    problems += subprocess.run(plat.check_command(layout, ctx.state["recipe"])).returncode != 0
     core.say("Checking the installed environment")
     for title, fn in [("GPU engine", core.step_verify), ("Quality tier", core.step_hardware),
                       ("Models", lambda c: core.run(c, [layout.exe("mineru-kit"), "models", "verify", "--tier",
@@ -71,9 +63,7 @@ def cmd_test(layout: core.Layout) -> int:
 
 
 def cmd_ui(layout: core.Layout) -> int:
-    from . import platform_windows as plat
-    pythonw = layout.exe("pythonw")
-    plat.start_detached([str(pythonw), str(layout.app / "mineru_local" / "ui.pyw")], dict(os.environ))
+    plat.launch_ui(layout)
     return 0
 
 
@@ -83,7 +73,8 @@ def cmd_version(layout: core.Layout) -> int:
     core.say(f"setup        {state.get('recipe')} {state.get('recipe_version')}")
     core.say(f"GPU          {state.get('gpu_name')}")
     core.say(f"folder       {layout.root}")
-    for pkg in ("mineru", "torch", "lmdeploy", "mineru-llama-cpp", "onnxruntime-directml"):
+    for pkg in ("mineru", "torch", "lmdeploy", "mlx", "mlx-vlm", "mineru-llama-cpp", "onnxruntime-directml",
+                "onnxruntime"):
         try:
             core.say(f"{pkg:<21}{metadata.version(pkg)}")
         except metadata.PackageNotFoundError:
@@ -92,15 +83,15 @@ def cmd_version(layout: core.Layout) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="mineru-local", description=DESCRIPTION,
+    parser = argparse.ArgumentParser(prog="mineru-local", description=plat.DESCRIPTION,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True, metavar="command")
     sub.add_parser("ui", help="open the MinerU Local window")
-    sub.add_parser("doctor", help="check this PC and the install, and say what is wrong")
+    sub.add_parser("doctor", help="check this machine and the install, and say what is wrong")
     sub.add_parser("test", help="convert a 2-page test document to check that everything works")
     sub.add_parser("version", help="show what is installed")
     sub.add_parser("upgrade", help="update to the latest release (your models and settings are kept)")
-    sub.add_parser("uninstall", help="remove this install, its PATH entry and its Start Menu shortcut")
+    sub.add_parser("uninstall", help=plat.UNINSTALL_HELP)
     install = sub.add_parser("install", help="(used by the installer)")
     install.add_argument("--log", required=True)
     args = parser.parse_args(argv)
@@ -109,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "install":
         return cmd_install(layout, args.log)
     if args.cmd in ("upgrade", "uninstall"):
-        # These replace the environment this Python runs from, so bin\mineru-local.cmd hands them to PowerShell.
+        # These replace the environment this Python runs from, so the mineru-local shim hands them to the installer.
         core.say(f"Run it from a terminal as:  mineru-local {args.cmd}")
         return 2
     return {"doctor": cmd_doctor, "test": cmd_test, "ui": cmd_ui, "version": cmd_version}[args.cmd](layout)

@@ -105,13 +105,18 @@ class Ctx:
         return self.layout.env(self.state.get("gpu_index"))
 
 
+def _plat():
+    from . import plat
+    return plat
+
+
 def run(ctx: Ctx, args: list, what: str, fix: str = "", heartbeat: int = 60) -> str:
     """Run a program with its output in the log. Long runs print a line every minute so the window
     never looks stuck. Returns the program's output; raises StepError with the log's tail on failure."""
     args = [str(a) for a in args]
     start = time.monotonic()
     with open(ctx.log, "a", encoding="utf-8", errors="replace") as log:
-        log.write(f"\n> {subprocess.list2cmdline(args)}\n")
+        log.write(f"\n> {_plat().format_cmd(args)}\n")
         log.flush()
         mark = log.tell()
         proc = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
@@ -159,6 +164,19 @@ def vulkan_device_names(info: dict) -> list[str]:
             if d.get("backend") == "vulkan"]
 
 
+def mps_available(info: dict) -> bool:
+    return bool(_runtime(info, "torch").get("backends", {}).get("mps", {}).get("available"))
+
+
+def mlx_vlm_version(info: dict) -> str | None:
+    data = _runtime(info, "mlx-vlm")
+    return (data.get("version") or "installed") if data else None
+
+
+def llama_cpp_native_ok(info: dict) -> bool:
+    return _runtime(info, "llama-cpp").get("backend") == "platform_native"
+
+
 def check_smoke_output(md: str) -> None:
     # The test PDF has "E = mc2" and a table with "Apple"; both must come through.
     if "Apple" not in md or "mc" not in md:
@@ -168,34 +186,56 @@ def check_smoke_output(md: str) -> None:
 
 # ---------------------------------------------------------------- checks of the installed environment
 
-DRIVER_FIX = ("Update the GPU driver (nvidia.com/drivers, amd.com/support or intel.com/support), restart Windows, "
-              "and run the install command again.")
-
-
 def verify_torch_cuda(ctx: Ctx) -> None:
     names = cuda_device_names(hardware_info(ctx))
     if not names:
-        raise StepError("PyTorch was installed but can't use the NVIDIA GPU.", DRIVER_FIX)
+        raise StepError("PyTorch was installed but can't use the NVIDIA GPU.", _plat().DRIVER_FIX)
     say(f"      PyTorch sees {names[0]}")
 
 
 def verify_lmdeploy_turbomind(ctx: Ctx) -> None:
     code = "import sys, lmdeploy.turbomind as t; sys.exit(0 if t.is_available() else 3)"
-    run(ctx, [ctx.layout.exe("python"), "-c", code], "Loading LMDeploy's GPU engine (TurboMind)", DRIVER_FIX)
+    run(ctx, [ctx.layout.exe("python"), "-c", code], "Loading LMDeploy's GPU engine (TurboMind)", _plat().DRIVER_FIX)
     say("      LMDeploy's GPU engine loads")
 
 
 def verify_llama_cpp_vulkan(ctx: Ctx) -> None:
     names = vulkan_device_names(hardware_info(ctx))
     if not names:
-        raise StepError("llama.cpp was installed but finds no GPU through Vulkan.", DRIVER_FIX)
+        raise StepError("llama.cpp was installed but finds no GPU through Vulkan.", _plat().DRIVER_FIX)
     say(f"      llama.cpp sees {', '.join(names)} through Vulkan")
+
+
+def verify_torch_mps(ctx: Ctx) -> None:
+    if not mps_available(hardware_info(ctx)):
+        raise StepError("PyTorch was installed but can't use the Apple Silicon GPU (MPS).", _plat().DRIVER_FIX)
+    say("      PyTorch sees Apple Silicon GPU (MPS)")
+
+
+def verify_mlx_metal(ctx: Ctx) -> None:
+    ver = mlx_vlm_version(hardware_info(ctx))
+    if not ver:
+        raise StepError("MLX-VLM was installed but MinerU can't load it.", _plat().DRIVER_FIX)
+    code = "import sys, mlx.core as mx; sys.exit(0 if mx.metal.is_available() else 3)"
+    run(ctx, [ctx.layout.exe("python"), "-c", code], "Checking Apple MLX Metal GPU access", _plat().DRIVER_FIX)
+    say(f"      MLX sees Apple Silicon GPU (Metal, mlx-vlm {ver})")
+
+
+def verify_llama_cpp_metal(ctx: Ctx) -> None:
+    if not llama_cpp_native_ok(hardware_info(ctx)):
+        raise StepError("llama.cpp was installed but MinerU can't load its native Metal backend.", _plat().DRIVER_FIX)
+    code = "import mineru_llama_cpp"
+    run(ctx, [ctx.layout.exe("python"), "-c", code], "Loading llama.cpp Metal engine", _plat().DRIVER_FIX)
+    say("      llama.cpp loads with native Metal support")
 
 
 VERIFY: dict[str, Callable[[Ctx], None]] = {
     "torch_cuda": verify_torch_cuda,
     "lmdeploy_turbomind": verify_lmdeploy_turbomind,
     "llama_cpp_vulkan": verify_llama_cpp_vulkan,
+    "torch_mps": verify_torch_mps,
+    "mlx_metal": verify_mlx_metal,
+    "llama_cpp_metal": verify_llama_cpp_metal,
 }
 
 
@@ -259,12 +299,13 @@ def step_models(ctx: Ctx) -> None:
 
 
 def step_hardware(ctx: Ctx) -> None:
-    out = run(ctx, [ctx.layout.exe("mineru-kit"), "hardware", "detect", "--json"], "Asking MinerU what this PC can run")
+    out = run(ctx, [ctx.layout.exe("mineru-kit"), "hardware", "detect", "--json"], "Asking MinerU what this machine can run")
     detect = json.loads(out[out.index("{"):])
     tier, engine = ctx.recipe["tier"], ctx.recipe["mineru_config"]["model"]["vlm"]["engine"]
     if tier not in detect.get("pdf_image_tiers", []) or detect.get("vlm_engine") != engine:
         raise StepError(f"MinerU reports it can't run the {tier} tier with {engine} here "
-                        f"(it offers {detect.get('pdf_image_tiers')} with {detect.get('vlm_engine')}).", DRIVER_FIX)
+                        f"(it offers {detect.get('pdf_image_tiers')} with {detect.get('vlm_engine')}).",
+                        _plat().DRIVER_FIX)
     say(f"      MinerU allows the {tier} tier with {engine} on {detect.get('device', '?')}")
 
 
@@ -272,16 +313,15 @@ def step_smoke(ctx: Ctx) -> None:
     out = ctx.layout.logs / "smoke-test.md"
     out.unlink(missing_ok=True)
     run(ctx, [ctx.layout.exe("mineru-kit"), "parse", ctx.layout.app / "tests" / "smoke.pdf", "-o", out,
-              "--tier", ctx.recipe["tier"]], "Converting the test document", DRIVER_FIX)
+              "--tier", ctx.recipe["tier"]], "Converting the test document", _plat().DRIVER_FIX)
     if not out.exists():
-        raise StepError("The test conversion finished but wrote no result.", DRIVER_FIX)
+        raise StepError("The test conversion finished but wrote no result.", _plat().DRIVER_FIX)
     check_smoke_output(out.read_text(encoding="utf-8", errors="replace"))
     say("      The test document came out right")
 
 
 def step_shims(ctx: Ctx) -> None:
-    from . import platform_windows as plat  # the Mac version will pick platform_macos here
-    plat.write_shims(ctx.layout, ctx.state.get("gpu_index"))
+    _plat().write_shims(ctx.layout, ctx.state.get("gpu_index"))
 
 
 @dataclass
@@ -297,7 +337,7 @@ STEPS = [
     Step("verify", "Checking that the GPU engine works", step_verify),
     Step("config", "Writing MinerU's settings for this setup", step_config),
     Step("models", "Downloading the MinerU2.5-Pro model and the layout models", step_models),
-    Step("hardware", "Asking MinerU to confirm the quality tier on this PC", step_hardware),
+    Step("hardware", "Asking MinerU to confirm the quality tier on this machine", step_hardware),
     Step("smoke", "Converting a 2-page test document on the GPU", step_smoke),
     Step("shims", "Adding the mineru-kit and mineru-local commands", step_shims),
 ]
