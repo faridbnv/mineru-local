@@ -610,9 +610,15 @@ default_app_bundle() {
 }
 
 create_app_bundle() {
-    local root="$1" bundle="${2:-$(default_app_bundle)}" sq
+    local root="$1" bundle="${2:-$(default_app_bundle)}" sq icon_src icon_key=''
     sq=$(_sq_escape "$root")
-    mkdir -p "$bundle/Contents/MacOS"
+    mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
+    icon_src="$root/app/mineru_local/assets/mineru-local.icns"
+    if [ -f "$icon_src" ]; then
+        cp "$icon_src" "$bundle/Contents/Resources/AppIcon.icns"
+        icon_key="    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>"
+    fi
     cat > "$bundle/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -624,6 +630,7 @@ create_app_bundle() {
     <string>MinerU Local</string>
     <key>CFBundleExecutable</key>
     <string>MinerU Local</string>
+${icon_key}
     <key>CFBundleIdentifier</key>
     <string>com.mineru-local.app</string>
     <key>CFBundleName</key>
@@ -649,6 +656,11 @@ export PYTHONIOENCODING=utf-8
 exec "\$ROOT/venv/bin/python" -P "\$ROOT/app/mineru_local/ui.pyw"
 EOF
     chmod 0755 "$bundle/Contents/MacOS/MinerU Local"
+    touch "$bundle"
+    local lsreg="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+    if [ -x "$lsreg" ]; then
+        "$lsreg" -f "$bundle" >/dev/null 2>&1 || true
+    fi
 }
 
 # Removes the Applications launcher only when it points to this install.
@@ -801,19 +813,64 @@ do_uninstall() {
     return 0
 }
 
+extract_installer_version() {
+    sed -n "s/^APP_VERSION='\([^']*\)'.*/\1/p" "$1" 2>/dev/null | head -n 1
+}
+
+# Returns: up_to_date | check_available | run
+get_update_action() {
+    local installed_ver="$1" latest_ver="$2" status="$3" force="$4" check_only="$5"
+    if [ "$status" = "install" ] && [ -n "$latest_ver" ] && [ "$installed_ver" = "$latest_ver" ] && [ "$force" != "1" ]; then
+        printf 'up_to_date'
+    elif [ "$check_only" = "1" ]; then
+        printf 'check_available'
+    else
+        printf 'run'
+    fi
+}
+
 do_upgrade() {
-    local root="$1" yes="$2" no_path="$3" no_shortcut="$4" status latest argv
+    local root="$1" yes="$2" no_path="$3" no_shortcut="$4" force="$5" check_only="$6" status latest installed_ver latest_ver action argv
     status=$(get_folder_status "$root")
     if [ "$status" != "install" ] && [ "$status" != "partial" ]; then
         say_red "No mineru-local install found in $root."
         return 2
     fi
+    installed_ver=$(json_get "$root/state.json" "app_version")
     latest="/tmp/mineru-local-latest-install.$$.sh"
+    say ""
+    say "Checking the latest release..."
     if ! /usr/bin/curl -fsSL "https://github.com/$REPO/releases/latest/download/install.sh" -o "$latest" 2>/dev/null; then
         rm -f "$latest"
         say_red "Couldn't download the latest installer."
         say "Check the internet connection and try again. Nothing was changed."
         return 1
+    fi
+    latest_ver=$(extract_installer_version "$latest")
+    action=$(get_update_action "$installed_ver" "$latest_ver" "$status" "$force" "$check_only")
+    if [ "$action" = "up_to_date" ]; then
+        rm -f "$latest"
+        say_green "mineru-local is already up to date ($installed_ver)."
+        if [ "$check_only" != "1" ]; then
+            say "Run 'mineru-local update --force' to repair or reinstall."
+        fi
+        return 0
+    fi
+    if [ "$action" = "check_available" ]; then
+        rm -f "$latest"
+        if [ "$status" = "partial" ]; then
+            say_warn "Install in $root is unfinished ($installed_ver). Latest release is ${latest_ver:-unknown}."
+            say "Run 'mineru-local update' to finish and update it."
+        else
+            say_cyan "Update available: $installed_ver -> $latest_ver"
+            say "Run 'mineru-local update' to install it (your models and settings are kept)."
+        fi
+        return 0
+    fi
+    if [ "$installed_ver" = "$latest_ver" ]; then
+        say_cyan "Reinstalling mineru-local $latest_ver..."
+    else
+        say_cyan "Updating mineru-local from $installed_ver to ${latest_ver:-latest}..."
     fi
     argv=(--dir "$root")
     [ "$yes" = "1" ] && argv+=(--yes)
@@ -839,7 +896,9 @@ Options:
   --no-path             Don't add the folder's bin to your PATH.
   --no-shortcut         Don't add "MinerU Local" to ~/Applications.
   --source <path|zip>   Install from a local copy of the repository instead of the GitHub release.
-  --upgrade             Update an existing install to the latest release.
+  --update, --upgrade   Update an existing install to the latest release (keeps models and settings).
+  --check               With --update: only check whether a newer release is available.
+  --force               With --update: reinstall even if already on the latest release.
   --uninstall           Remove an existing install, its PATH entry and its Applications launcher.
   --help, -h            Show this message.
 EOF
@@ -847,7 +906,7 @@ EOF
 
 main() {
     local opt_dir='' opt_check_only=0 opt_recipe='' opt_yes=0 opt_no_path=0 opt_no_shortcut=0
-    local opt_source='' opt_upgrade=0 opt_uninstall=0
+    local opt_source='' opt_upgrade=0 opt_force=0 opt_check=0 opt_uninstall=0
 
     while [ "$#" -gt 0 ]; do
         case "$1" in
@@ -861,7 +920,9 @@ main() {
             --no-shortcut) opt_no_shortcut=1; shift ;;
             --source)      [ "$#" -ge 2 ] || { say_red "--source requires a folder or zip"; return 2; }; opt_source="$2"; shift 2 ;;
             --source=*)    opt_source="${1#--source=}"; shift ;;
-            --upgrade)     opt_upgrade=1; shift ;;
+            --update|--upgrade) opt_upgrade=1; shift ;;
+            --check)       opt_check=1; shift ;;
+            --force)       opt_force=1; shift ;;
             --uninstall)   opt_uninstall=1; shift ;;
             --help|-h)     usage; return 0 ;;
             *)             say_red "Unknown option: $1"; usage; return 2 ;;
@@ -898,7 +959,7 @@ main() {
     fi
 
     if [ "$opt_upgrade" = "1" ]; then
-        do_upgrade "$root" "$opt_yes" "$opt_no_path" "$opt_no_shortcut"
+        do_upgrade "$root" "$opt_yes" "$opt_no_path" "$opt_no_shortcut" "$opt_force" "$opt_check"
         return $?
     fi
 

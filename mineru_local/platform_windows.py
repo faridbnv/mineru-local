@@ -45,14 +45,15 @@ def write_shims(layout: Layout, gpu_index: int | None) -> None:
     _write_cmd(layout.bin / "mineru-kit.cmd",
                _HEAD + env + '"%ROOT%\\venv\\Scripts\\mineru-kit.exe" %*\nexit /b %ERRORLEVEL%\n')
     ps = 'powershell -NoProfile -ExecutionPolicy Bypass -File "%ROOT%\\app\\install.ps1" -Dir "%ROOT%"'
-    # Upgrade and uninstall replace or delete the venv, so they run in PowerShell with no Python from it
+    # Update and uninstall replace or delete the venv, so they run in PowerShell with no Python from it
     # running. They also rewrite this file, so each is one parsed line: "call exit /b %%ERRORLEVEL%%"
     # reads the exit code after PowerShell returns without reading the file again.
     done = "& call exit /b %%ERRORLEVEL%%)"
     _write_cmd(layout.bin / "mineru-local.cmd",
                _HEAD
-               + f'if /i "%~1"=="upgrade" ({ps} -Upgrade %2 %3 {done}\n'
-               + f'if /i "%~1"=="uninstall" ({ps} -Uninstall %2 %3 {done}\n'
+               + f'if /i "%~1"=="update" ({ps} -Update %2 %3 %4 %5 {done}\n'
+               + f'if /i "%~1"=="upgrade" ({ps} -Upgrade %2 %3 %4 %5 {done}\n'
+               + f'if /i "%~1"=="uninstall" ({ps} -Uninstall %2 %3 %4 %5 {done}\n'
                + env
                + 'set "PYTHONPATH=%ROOT%\\app"\n'
                + '"%ROOT%\\venv\\Scripts\\python.exe" -P -m mineru_local %*\nexit /b %ERRORLEVEL%\n')

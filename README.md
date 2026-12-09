@@ -167,11 +167,11 @@ The default quality tier is `standard`. Rerun pages that come out wrong with `--
 
 | Command | What it does |
 |---|---|
-| `mineru-local doctor` | Checks the PC and the install again and says what is wrong, if anything. |
+| `mineru-local doctor` | Checks the machine and the install again and says what is wrong, if anything. |
 | `mineru-local test` | Converts a 2-page test document on the GPU. |
 | `mineru-local version` | Shows the setup, GPU and versions. |
 | `mineru-local ui` | Opens the window. |
-| `mineru-local upgrade` | Updates to the latest release. Your models and settings are kept. |
+| `mineru-local update` | Updates to the latest release (models and settings are kept). Use `--check` / `-Check` to only check, or `--force` / `-Force` to repair/reinstall. (`upgrade` is an alias.) |
 | `mineru-local uninstall` | Removes everything (see below). |
 
 ## What gets installed, and where

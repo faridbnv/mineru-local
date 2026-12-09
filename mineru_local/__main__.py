@@ -90,7 +90,10 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("doctor", help="check this machine and the install, and say what is wrong")
     sub.add_parser("test", help="convert a 2-page test document to check that everything works")
     sub.add_parser("version", help="show what is installed")
-    sub.add_parser("upgrade", help="update to the latest release (your models and settings are kept)")
+    upd = sub.add_parser("update", aliases=["upgrade"],
+                         help="update to the latest release (keeps your models and settings)")
+    upd.add_argument("--check", action="store_true", help="only check whether a newer release is available")
+    upd.add_argument("--force", action="store_true", help="reinstall even if already on the latest release")
     sub.add_parser("uninstall", help=plat.UNINSTALL_HELP)
     install = sub.add_parser("install", help="(used by the installer)")
     install.add_argument("--log", required=True)
@@ -99,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
     layout = core.Layout.here()
     if args.cmd == "install":
         return cmd_install(layout, args.log)
-    if args.cmd in ("upgrade", "uninstall"):
+    if args.cmd in ("update", "upgrade", "uninstall"):
         # These replace the environment this Python runs from, so the mineru-local shim hands them to the installer.
         core.say(f"Run it from a terminal as:  mineru-local {args.cmd}")
         return 2

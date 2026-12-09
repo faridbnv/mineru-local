@@ -6,12 +6,12 @@
 set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
-REPO=$(cd "$SCRIPT_DIR/.." && pwd -P)
-RECIPES="$REPO/recipes"
+REPO_ROOT=$(cd "$SCRIPT_DIR/.." && pwd -P)
+RECIPES="$REPO_ROOT/recipes"
 
 export MINERU_LOCAL_TESTING=1
 # shellcheck source=../install.sh
-source "$REPO/install.sh"
+source "$REPO_ROOT/install.sh"
 unset MINERU_LOCAL_TESTING
 
 FAILED=0
@@ -290,10 +290,13 @@ run_case "set_user_path appends idempotently with spaces and removes only own en
 t_app_bundle_ownership() {
     local r1="$TMP_ROOT/install one" r2="$TMP_ROOT/install two"
     local bundle="$TMP_ROOT/MinerU Local.app"
-    mkdir -p "$r1" "$r2"
+    mkdir -p "$r1/app/mineru_local/assets" "$r2"
+    cp "$REPO_ROOT/mineru_local/assets/mineru-local.icns" "$r1/app/mineru_local/assets/mineru-local.icns"
     create_app_bundle "$r1" "$bundle"
     [ -x "$bundle/Contents/MacOS/MinerU Local" ] || return 1
     [ -f "$bundle/Contents/Info.plist" ] || return 1
+    [ -f "$bundle/Contents/Resources/AppIcon.icns" ] || return 1
+    grep -Fq "<key>CFBundleIconFile</key>" "$bundle/Contents/Info.plist" || return 1
     # Uninstall of r2 must NOT delete r1's app bundle
     remove_own_app_bundle "$r2" "$bundle"
     [ -d "$bundle" ] || return 1
@@ -301,7 +304,7 @@ t_app_bundle_ownership() {
     remove_own_app_bundle "$r1" "$bundle"
     [ ! -e "$bundle" ]
 }
-run_case "Applications launcher is removed only when it belongs to this install" t_app_bundle_ownership
+run_case "Applications launcher embeds icon and is removed only when it belongs to this install" t_app_bundle_ownership
 
 t_remove_install_files_keeps_user_and_symlink_targets() {
     local inst="$TMP_ROOT/uninstall test" outside="$TMP_ROOT/outside models"
@@ -338,6 +341,19 @@ t_find_running_from_no_false_positive() {
     [ -z "$out" ]
 }
 run_case "find_running_from does not match its own awk process" t_find_running_from_no_false_positive
+
+t_update_version_and_plan() {
+    local ver
+    ver=$(extract_installer_version "$REPO_ROOT/install.sh")
+    [ "$ver" = "$APP_VERSION" ] || return 1
+    [ "$(get_update_action "0.3.0" "0.3.0" "install" 0 0)" = "up_to_date" ] || return 1
+    [ "$(get_update_action "0.3.0" "0.3.0" "install" 0 1)" = "up_to_date" ] || return 1
+    [ "$(get_update_action "0.3.0" "0.3.0" "install" 1 0)" = "run" ] || return 1
+    [ "$(get_update_action "0.3.0" "0.4.0" "install" 0 1)" = "check_available" ] || return 1
+    [ "$(get_update_action "0.3.0" "0.4.0" "install" 0 0)" = "run" ] || return 1
+    [ "$(get_update_action "0.3.0" "0.3.0" "partial" 0 0)" = "run" ]
+}
+run_case "update version parsing and up_to_date / --check / --force / partial planning" t_update_version_and_plan
 
 if [ "$FAILED" -gt 0 ]; then
     printf '%d test(s) failed\n' "$FAILED" >&2

@@ -345,6 +345,25 @@ class App:
         self.root.destroy()
 
 
+def _apply_icon(root: tk.Tk) -> None:
+    assets = Path(__file__).resolve().parent / "assets"
+    if sys.platform == "win32":
+        ico = assets / "mineru-local.ico"
+        if ico.is_file():
+            try:
+                root.iconbitmap(default=str(ico))
+            except tk.TclError:
+                pass
+    png = assets / "mineru-local.png"
+    if png.is_file():
+        try:
+            img = tk.PhotoImage(file=str(png))
+            root.iconphoto(True, img)
+            root._icon_img = img  # keep a reference so Tk doesn't garbage-collect it
+        except tk.TclError:
+            pass
+
+
 if __name__ == "__main__":
     try:
         import ctypes
@@ -352,6 +371,7 @@ if __name__ == "__main__":
     except (AttributeError, OSError):
         pass
     root = tk.Tk()
+    _apply_icon(root)
     App(root)
     if sys.platform == "darwin":
         root.lift()

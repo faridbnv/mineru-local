@@ -50,13 +50,13 @@ def write_shims(layout: Layout, gpu_index: int | None) -> None:
         layout.bin / "mineru-kit",
         _HEAD + env + 'exec "$ROOT/venv/bin/mineru-kit" "$@"\n',
     )
-    # Upgrade and uninstall replace or delete the venv, so they run in install.sh with no Python from it running.
+    # Update and uninstall replace or delete the venv, so they run in install.sh with no Python from it running.
     _write_sh(
         layout.bin / "mineru-local",
         _HEAD
         + 'case "${1:-}" in\n'
-        + '  upgrade)   shift; exec /bin/bash "$ROOT/app/install.sh" --dir "$ROOT" --upgrade "$@" ;;\n'
-        + '  uninstall) shift; exec /bin/bash "$ROOT/app/install.sh" --dir "$ROOT" --uninstall "$@" ;;\n'
+        + '  update|upgrade) shift; exec /bin/bash "$ROOT/app/install.sh" --dir "$ROOT" --update "$@" ;;\n'
+        + '  uninstall)      shift; exec /bin/bash "$ROOT/app/install.sh" --dir "$ROOT" --uninstall "$@" ;;\n'
         + 'esac\n'
         + env
         + 'export PYTHONPATH="$ROOT/app"\n'

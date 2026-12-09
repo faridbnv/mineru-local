@@ -2,6 +2,16 @@
 
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.4.0 - 2026-12-08
+
+- **App icons for macOS and Windows:** generated a custom MinerU Local icon and bundled native `.icns` (macOS
+  `~/Applications/MinerU Local.app` with LaunchServices refresh), multi-size `.ico` (Windows Start Menu shortcut and
+  window titlebar), and `.png` (Tkinter window icon).
+- **Cleaner `mineru-local update` command:** added `mineru-local update` (keeping `upgrade` as an alias) with
+  automatic version checking against the latest release—exits cleanly when already up to date, supports `--check` /
+  `-Check` to check without installing, and `--force` / `-Force` to repair or reinstall while preserving models and
+  settings.
+
 ## 0.3.0 - 2026-12-08
 
 - **macOS (Apple Silicon) support:** zero-dependency `install.sh` (stock `/bin/bash` 3.2 and `plutil`, no Homebrew or

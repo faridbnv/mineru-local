@@ -315,6 +315,16 @@ Test-Case 'The CUDA device index is kept for NVIDIA setups only' {
 Test-Case 'Get-Recipes returns only Windows setups (ignores macOS recipes)' {
     @($recipes | Where-Object { $_.platform.os -ne 'windows' }).Count -eq 0 -and $recipes.Count -ge 3
 }
+Test-Case 'Get-InstallerVersion and Get-UpdateAction handle up-to-date, -Check, -Force and partial' {
+    $v = Get-InstallerVersion (Get-Content -Raw -Encoding UTF8 "$PSScriptRoot\..\install.ps1")
+    ($v -eq $AppVersion) -and
+        ((Get-UpdateAction '0.3.0' '0.3.0' 'install' $false $false) -eq 'up_to_date') -and
+        ((Get-UpdateAction '0.3.0' '0.3.0' 'install' $false $true) -eq 'up_to_date') -and
+        ((Get-UpdateAction '0.3.0' '0.3.0' 'install' $true $false) -eq 'run') -and
+        ((Get-UpdateAction '0.3.0' '0.4.0' 'install' $false $true) -eq 'check_available') -and
+        ((Get-UpdateAction '0.3.0' '0.4.0' 'install' $false $false) -eq 'run') -and
+        ((Get-UpdateAction '0.3.0' '0.3.0' 'partial' $false $false) -eq 'run')
+}
 
 if ($script:failed) { Write-Host "$script:failed test(s) failed" -ForegroundColor Red; exit 1 }
 Write-Host 'All install.ps1 tests passed'

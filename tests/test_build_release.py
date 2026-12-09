@@ -28,7 +28,9 @@ class BuildReleaseTest(unittest.TestCase):
         for needed in ("install.ps1", "install.sh", "recipes/windows-nvidia.json", "recipes/windows-nvidia.lock",
                        "recipes/macos-mlx.json", "recipes/macos-mlx.lock", "recipes/macos-metal.json",
                        "recipes/macos-metal.lock", "mineru_local/core.py", "mineru_local/plat.py",
-                       "mineru_local/platform_macos.py", "mineru_local/ui.pyw", "tests/smoke.pdf", "LICENSE"):
+                       "mineru_local/platform_macos.py", "mineru_local/ui.pyw",
+                       "mineru_local/assets/mineru-local.icns", "mineru_local/assets/mineru-local.ico",
+                       "mineru_local/assets/mineru-local.png", "tests/smoke.pdf", "LICENSE"):
             self.assertIn(needed, names)
         self.assertFalse([n for n in names if "\\" in n or "__pycache__" in n])
 

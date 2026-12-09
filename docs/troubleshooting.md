@@ -59,4 +59,4 @@ Run the same install command again first: it skips the finished steps and keeps 
 | `mineru-kit` or `mineru-local` is not recognized | Open a new terminal. If it still fails, the install ran with `-NoPath` / `--no-path`; use the full path (`<folder>\bin\mineru-kit.cmd` on Windows, `<folder>/bin/mineru-kit` on macOS). |
 | CUDA or Metal out-of-memory during a job | Close other GPU / AI programs (on Apple Silicon, apps share unified memory). Split long books with `-p`. |
 | Slow, and the GPU stays idle | Run `mineru-local doctor`. On laptops, plug in the charger and check that Windows uses the NVIDIA GPU for Python (Settings > System > Display > Graphics). |
-| `upgrade` or `uninstall` says MinerU is still running | Close the MinerU Local window and wait for running jobs to finish. |
+| `update` / `upgrade` or `uninstall` says MinerU is still running | Close the MinerU Local window and wait for running jobs to finish. |

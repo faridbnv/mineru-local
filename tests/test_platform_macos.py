@@ -58,6 +58,17 @@ class MacShimTest(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(out.stdout.strip(), "['version', 'two words']")
 
+    def test_mineru_local_shim_routes_update_and_upgrade_to_install_sh(self):
+        app = self.root / "app"
+        app.mkdir(parents=True)
+        (app / "install.sh").write_text("#!/bin/bash\nprintf '%s\\n' \"$*\"\n", encoding="utf-8")
+        out1 = self.run_shim("mineru-local", "update", "--check")
+        out2 = self.run_shim("mineru-local", "upgrade", "--force")
+        self.assertEqual(out1.returncode, 0, out1.stderr)
+        self.assertEqual(out2.returncode, 0, out2.stderr)
+        self.assertIn("--update --check", out1.stdout)
+        self.assertIn("--update --force", out2.stdout)
+
     def test_kill_tree_terminates_process_group_including_child(self):
         from mineru_local import platform_macos
         child_pid_file = Path(self.tmp.name) / "child.pid"

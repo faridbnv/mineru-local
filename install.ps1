@@ -32,7 +32,13 @@ param(
     # Install from a local copy of the repository (folder or zip) instead of the GitHub release.
     [string]$Source = '',
     # Update an existing install to the latest release.
+    [switch]$Update,
+    # Alias for -Update.
     [switch]$Upgrade,
+    # With -Update: only check whether a newer release is available.
+    [switch]$Check,
+    # With -Update: reinstall even if already on the latest release.
+    [switch]$Force,
     # Remove an existing install: the folder, its PATH entry and its shortcut.
     [switch]$Uninstall
 )
@@ -519,6 +525,8 @@ function New-UiShortcut([string]$Root) {
     $s.Arguments = '"' + (Join-Path $Root 'app\mineru_local\ui.pyw') + '"'
     $s.WorkingDirectory = $Root
     $s.Description = 'MinerU: turn PDFs and documents into Markdown on your GPU'
+    $icon = Join-Path $Root 'app\mineru_local\assets\mineru-local.ico'
+    if (Test-Path -LiteralPath $icon) { $s.IconLocation = "$icon,0" }
     $s.Save()
 }
 
@@ -613,6 +621,17 @@ function Invoke-Uninstall([string]$Root) {
     0
 }
 
+function Get-InstallerVersion([string]$Text) {
+    if ($Text -match '(?m)^\$AppVersion = ''([^'']*)''') { return $Matches[1] }
+    ''
+}
+
+function Get-UpdateAction([string]$InstalledVer, [string]$LatestVer, [string]$Status, [bool]$ForceUpdate, [bool]$CheckOnly) {
+    if ($Status -eq 'install' -and $LatestVer -and $InstalledVer -eq $LatestVer -and -not $ForceUpdate) { return 'up_to_date' }
+    if ($CheckOnly) { return 'check_available' }
+    'run'
+}
+
 function Invoke-Main {
     $root = Resolve-InstallDir
     Write-Host ''
@@ -623,22 +642,52 @@ function Invoke-Main {
     $saved = if ((Get-FolderStatus $root) -in 'install', 'partial') { Read-State $root } else { $null }
     $choice = Get-Choices $saved $Recipe $NoPath $NoShortcut
     $Recipe = $choice.Recipe; $NoPath = $choice.NoPath; $NoShortcut = $choice.NoShortcut
-    if ($Upgrade) {
-        if ((Get-FolderStatus $root) -notin 'install', 'partial') { Write-Host "No mineru-local install found in $root." -ForegroundColor Red; return 2 }
+    if ($Update -or $Upgrade) {
+        $st = Get-FolderStatus $root
+        if ($st -notin 'install', 'partial') { Write-Host "No mineru-local install found in $root." -ForegroundColor Red; return 2 }
+        $installedVer = if ($saved) { [string]$saved.app_version } else { '' }
+        Write-Host ''
+        Write-Host 'Checking the latest release...'
         # Run the latest release's installer on this folder, in its own process so its exit code comes back.
-        $latest = Join-Path ([IO.Path]::GetTempPath()) 'mineru-local-latest-install.ps1'
+        $latest = Join-Path ([IO.Path]::GetTempPath()) "mineru-local-latest-install-$PID.ps1"
         try { Invoke-WebRequest "https://github.com/$Repo/releases/latest/download/install.ps1" -OutFile $latest -UseBasicParsing }
         catch {
             Write-Host "Couldn't download the latest installer: $($_.Exception.Message)" -ForegroundColor Red
             Write-Host 'Check the internet connection and try again. Nothing was changed.'
             return 1
         }
-        $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $latest, '-Dir', $root)
-        if ($Yes) { $argv += '-Yes' }
-        if ($NoPath) { $argv += '-NoPath' }
-        if ($NoShortcut) { $argv += '-NoShortcut' }
-        & powershell.exe @argv
-        return $LASTEXITCODE
+        try {
+            $latestVer = Get-InstallerVersion (Get-Content -Raw -Encoding UTF8 $latest)
+            $action = Get-UpdateAction $installedVer $latestVer $st ([bool]$Force) ([bool]$Check)
+            if ($action -eq 'up_to_date') {
+                Write-Host "mineru-local is already up to date ($installedVer)." -ForegroundColor Green
+                if (-not $Check) { Write-Host "Run 'mineru-local update -Force' to repair or reinstall." }
+                return 0
+            }
+            if ($action -eq 'check_available') {
+                if ($st -eq 'partial') {
+                    Write-Host "Install in $root is unfinished ($installedVer). Latest release is $latestVer." -ForegroundColor Yellow
+                    Write-Host "Run 'mineru-local update' to finish and update it."
+                } else {
+                    Write-Host "Update available: $installedVer -> $latestVer" -ForegroundColor Cyan
+                    Write-Host "Run 'mineru-local update' to install it (your models and settings are kept)."
+                }
+                return 0
+            }
+            if ($installedVer -eq $latestVer) {
+                Write-Host "Reinstalling mineru-local $latestVer..." -ForegroundColor Cyan
+            } else {
+                Write-Host "Updating mineru-local from $installedVer to $latestVer..." -ForegroundColor Cyan
+            }
+            $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $latest, '-Dir', $root)
+            if ($Yes) { $argv += '-Yes' }
+            if ($NoPath) { $argv += '-NoPath' }
+            if ($NoShortcut) { $argv += '-NoShortcut' }
+            & powershell.exe @argv
+            return $LASTEXITCODE
+        } finally {
+            Remove-Item -Force $latest -ErrorAction SilentlyContinue
+        }
     }
 
     $temp = Join-Path ([IO.Path]::GetTempPath()) ('mineru-local-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
